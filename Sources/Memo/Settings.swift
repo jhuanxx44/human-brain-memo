@@ -279,7 +279,9 @@ final class Settings: ObservableObject {
 
     - 只记能独立成立的工作：一个调查结论、一个功能、一个 bug。
     - 一次性的问答、查个数、配置小改不单独成条。和某个已有事项相关就写进它的说明行，无关就不记。
-    - 新增前先找已有事项（包括待排和前几天），是同一件事就更新那条。
+    - 一个项目只占一条。对已有事项做的评审、测试、调研、修 bug，都写进那条的说明行，不另起一条，类别不同也一样。
+    - 新增前先找已有事项（包括待排和前几天）。不要只比标题：把同标签下的条目逐条看一遍，再用项目名、分支名、编号搜标题和说明行。是同一件事就更新那条。
+    - 拿不准是不是同一件时，写进已有那条，并在回复里说一声。
     - 找已有事项时也对照说明行里的「曾用名：」，我可能在窗口里改过标题。你自己改标题时，也在说明行追加一行「曾用名：旧标题」。
 
     ## 状态
@@ -336,7 +338,9 @@ final class Settings: ObservableObject {
 
     - Only record work that stands on its own: a finding, a feature, a bug.
     - Don't add one-off questions, quick lookups, or small config tweaks as items. If one relates to an existing item, add it to that item's notes; otherwise skip it.
-    - Before adding an item, look for an existing one (including the backlog and earlier days). If it's the same work, update that item.
+    - One project gets one item. Reviews, tests, research, bug fixes, or launch checks on an existing item go into that item's notes, not a new item, even if the kind differs.
+    - Before adding an item, look for an existing one (including the backlog and earlier days). Don't compare titles only: read every item with the same tag, then search titles and notes for the project name, branch name, or number. If it's the same work, update that item.
+    - If you're unsure whether it's the same work, add it to the existing item and mention that in your reply.
     - When looking, also check notes lines starting with "Formerly: ". I may have renamed the item in the app. When you rename an item yourself, add a notes line "Formerly: old title".
 
     ## Status
