@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         // 固定浅色便签纸，不跟随系统深色模式
         window.appearance = NSAppearance(named: .aqua)
+        NSApp.appearance = NSAppearance(named: .aqua)
         window.isReleasedWhenClosed = false
         window.backgroundColor = settings.nsPaper
         window.contentView = NSHostingView(rootView: ContentView().environmentObject(store).environmentObject(settings))

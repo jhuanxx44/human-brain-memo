@@ -22,6 +22,7 @@ final class Store: ObservableObject {
     @Published private(set) var fileError: String?
     /// 本周文档，给菜单栏计数用。浏览别的周时也保持更新。
     @Published private(set) var currentDoc: WeekDoc
+    @Published private(set) var trash: [TrashEntry] = []
 
     /// 每次写入记下改前和改后的内容，撤销前核对文件还是「改后」的样子。
     private struct Written { let url: URL; let old: String?; let new: String }
@@ -43,6 +44,7 @@ final class Store: ObservableObject {
         migrateLegacy()
         rollover()
         reload()
+        loadTrash()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
     }
 
@@ -227,26 +229,28 @@ final class Store: ObservableObject {
     /// 重读磁盘 → 修改 → 写回 → 刷新。
     /// - id：要改的事项。它已经被删掉或改了 ID 时不写，并提示。
     /// - 写之前再确认一次文件没被别人改过，改过就按新内容重做，避免覆盖 AI 刚写的内容。
-    func mutate(_ week: String? = nil, id: String? = nil, _ f: (inout WeekDoc) -> Void) {
+    /// 返回是否保存成功。
+    @discardableResult
+    func mutate(_ week: String? = nil, id: String? = nil, _ f: (inout WeekDoc) -> Void) -> Bool {
         let w = week ?? viewWeek
         defer { reload() }
         for _ in 0..<3 {
             guard let (d0, raw) = readDoc(w) else {
                 lastError = unreadableMessage(w)
-                return
+                return false
             }
             if let id, d0.item(id) == nil {
                 lastError = changedMessage
-                return
+                return false
             }
             var d = d0
             f(&d)
             d.assignMissingIds()
             guard readRaw(url(w)) == raw else { continue }
-            write([(w, d)])
-            return
+            return write([(w, d)])
         }
         lastError = tr("文件一直在被改写，这次修改没有保存，请再试一次", "The file kept changing, so your change wasn't saved. Please try again")
+        return false
     }
 
     /// 只在文件还是 App 上次写的样子时撤销。之后有人（通常是 AI）改过，就不撤销，
@@ -256,6 +260,7 @@ final class Store: ObservableObject {
         defer {
             canUndo = !undoStack.isEmpty
             reload()
+            pruneTrash()
         }
         guard batch.allSatisfy({ readRaw($0.url) == .text($0.new) }) else {
             undoStack.removeAll()
@@ -331,7 +336,6 @@ final class Store: ObservableObject {
 
     func setKind(_ id: String, _ k: String?) { mutate(id: id) { $0.update(id) { $0.kind = k } } }
 
-    func delete(_ id: String) { mutate(id: id) { $0.remove(id) } }
 
     func move(_ id: String, to kind: SectionKind) {
         let target: String
@@ -358,5 +362,130 @@ final class Store: ObservableObject {
             dst.assignMissingIds()
             write([(target, dst), (viewWeek, src)])
         }
+    }
+
+    // MARK: 回收站
+
+    /// 窗口里删掉的事项。存在 weeks/.trash.json，最多留 200 条。AI 直接改文件删掉的不经过这里。
+    struct TrashEntry: Codable, Identifiable, Equatable {
+        var id = UUID()
+        /// 删除前所在的周和节
+        var week: String
+        var section: String
+        var header: String
+        /// 事项原样的 Markdown 行（含说明和紧跟的原始行）
+        var lines: [String]
+        var deletedAt: Date
+
+        var item: Item? { Item.fromMarkdown(lines) }
+    }
+
+    static var trashURL: URL { weeksDir.appendingPathComponent(".trash.json") }
+    static let trashLimit = 200
+
+    private static let dayFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Week.cal
+        f.timeZone = .current
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    private func encode(_ k: SectionKind) -> String {
+        switch k {
+        case .backlog: return "backlog"
+        case .day(let d): return "day:" + Store.dayFormat.string(from: d)
+        case .other(let h): return "other:" + h
+        }
+    }
+
+    private func decode(_ s: String) -> SectionKind? {
+        if s == "backlog" { return .backlog }
+        if s.hasPrefix("day:") { return Store.dayFormat.date(from: String(s.dropFirst(4))).map { .day(Week.startOfDay($0)) } }
+        if s.hasPrefix("other:") { return .other(String(s.dropFirst(6))) }
+        return nil
+    }
+
+    private func loadTrash() {
+        let u = Store.trashURL
+        guard let data = try? Data(contentsOf: u) else { trash = []; return }
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        if let t = try? dec.decode([TrashEntry].self, from: data) {
+            trash = t
+        } else {
+            // 读不了就先备份，不在坏文件上直接覆盖
+            try? FileManager.default.moveItem(at: u, to: u.appendingPathExtension("bad-\(Int(Date().timeIntervalSince1970))"))
+            trash = []
+        }
+    }
+
+    @discardableResult
+    private func saveTrash(_ t: [TrashEntry]) -> Bool {
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        do {
+            try enc.encode(Array(t.prefix(Store.trashLimit))).write(to: Store.trashURL, options: .atomic)
+            trash = Array(t.prefix(Store.trashLimit))
+            return true
+        } catch {
+            lastError = tr("回收站写入失败：", "Couldn't save the trash: ") + error.localizedDescription
+            return false
+        }
+    }
+
+    /// 先记进回收站，再从周文件删掉；删不掉就把回收站里这条撤回，保证不会两头都没有。
+    func delete(_ id: String) {
+        guard let (d, _) = readDoc(viewWeek), let (s, i) = d.locate(id) else {
+            lastError = changedMessage
+            reload()
+            return
+        }
+        let sec = d.sections[s]
+        let entry = TrashEntry(week: viewWeek, section: encode(sec.kind), header: sec.header,
+                               lines: sec.items[i].markdown, deletedAt: Date())
+        guard saveTrash([entry] + trash) else { return }
+        if !mutate(id: id, { $0.remove(id) }) {
+            saveTrash(trash.filter { $0.id != entry.id })
+        }
+    }
+
+    /// 放回原来的周和节。没完成的事项如果原来在今天以前的某天或旧周的待排，按顺延规则放到今天或本周待排。
+    /// 文件里已经有同一条（比如删除后又点了撤销）就只把它从回收站拿掉。
+    func restore(_ entry: TrashEntry) {
+        guard var item = entry.item, var kind = decode(entry.section) else {
+            saveTrash(trash.filter { $0.id != entry.id })
+            return
+        }
+        var week = entry.week
+        if item.status.isOpen {
+            if case .day(let d) = kind, d < today {
+                if item.carriedFrom == nil { item.carriedFrom = Week.mmdd(d) }
+                kind = .day(today)
+                week = currentWeek
+            } else if kind == .backlog && week < currentWeek {
+                week = currentWeek
+            }
+        }
+        let restored = item
+        let target = kind
+        let ok = mutate(week) { d in
+            if !restored.id.isEmpty, let ex = d.item(restored.id), ex.coreName == restored.coreName { return }
+            d.insert(restored, into: target)
+        }
+        if ok { saveTrash(trash.filter { $0.id != entry.id }) }
+    }
+
+    func emptyTrash() { saveTrash([]) }
+
+    /// 撤销把删掉的事项恢复回文件后，回收站里对应的那条就不该再留着。
+    private func pruneTrash() {
+        let kept = trash.filter { e in
+            guard let it = e.item, !it.id.isEmpty, let (d, _) = readDoc(e.week), let ex = d.item(it.id) else { return true }
+            return ex.coreName != it.coreName
+        }
+        if kept.count != trash.count { saveTrash(kept) }
     }
 }

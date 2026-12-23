@@ -133,6 +133,14 @@ final class MemoCoreTests: XCTestCase {
         XCTAssertEqual(items[2].text, "新加的")
     }
 
+    /// 回收站靠 markdown / fromMarkdown 保存和还原一条事项，说明和紧跟的原始行都不能丢。
+    func testItemMarkdownRoundTrip() {
+        let doc = WeekDoc.parse("## 待排\n- [!] fix: 🚩 修登录 #web @claude ↩12-20 ^a01\n    要你做：看一下\n\n      缩进更深\n一段原始文字\n", weekId: "2026-W52")
+        let it = doc.sections[0].items[0]
+        let back = Item.fromMarkdown(it.markdown)
+        XCTAssertEqual(back, it)
+    }
+
     func testNoKindsByDefault() {
         Kinds.names = []
         let it = WeekDoc.parse("## 待排\n- [ ] fix: 修一个问题\n", weekId: "2026-W52").sections[0].items[0]

@@ -265,16 +265,24 @@ extension WeekDoc {
         for sec in sections {
             out.append("## \(sec.header)")
             out += sec.lead
-            for item in sec.items {
-                out.append(item.line)
-                for n in trimBlank(item.notes) { out.append(n.isEmpty ? "" : "    " + n) }
-                out += item.after
-            }
+            for item in sec.items { out += item.markdown }
             out.append("")
         }
         while out.last == "" { out.removeLast() }
         let eol = crlf ? "\r\n" : "\n"
         return out.joined(separator: eol) + eol
+    }
+}
+
+extension Item {
+    /// 这一条在文件里的样子：事项行、缩进 4 格的说明、紧跟的原始行。
+    public var markdown: [String] {
+        [line] + trimBlank(notes).map { $0.isEmpty ? "" : "    " + $0 } + after
+    }
+
+    /// markdown 的逆操作。
+    public static func fromMarkdown(_ lines: [String]) -> Item? {
+        WeekDoc.parse((["## _"] + lines).joined(separator: "\n"), weekId: "2000-W01").sections.first?.items.first
     }
 }
 

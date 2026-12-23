@@ -166,27 +166,30 @@ struct ContentView: View {
         SectionView(kind: todayKind, title: Week.header(for: store.today),
                     items: visible(section(todayKind)?.items ?? []), filterTag: activeTag, filterMark: activeMark, hideTags: hidden)
         SectionView(kind: .backlog, title: Week.backlogHeader, items: visible(section(.backlog)?.items ?? []),
-                    filterTag: activeTag, filterMark: activeMark, hideTags: hidden)
+                    filterTag: activeTag, filterMark: activeMark, hideTags: hidden, showTrash: true)
     }
 
     @ViewBuilder private var weekView: some View {
-        SectionView(kind: .backlog, title: Week.backlogHeader, items: visible(section(.backlog)?.items ?? []), filterTag: activeTag, filterMark: activeMark, hideTags: hidden)
-        ForEach(weekDays, id: \.self) { d in
+        // 筛选时不显示没有匹配事项的日子（今天除外）
+        let days = weekDays.filter { d in
+            activeTag.isEmpty || d == store.today || !visible(section(.day(d))?.items ?? []).isEmpty
+        }
+        let others = activeTag.isEmpty ? store.doc.sections.filter { if case .other = $0.kind { return true }; return false } : []
+        // 回收站放在最后一节的「添加」那一行
+        SectionView(kind: .backlog, title: Week.backlogHeader, items: visible(section(.backlog)?.items ?? []),
+                    filterTag: activeTag, filterMark: activeMark, hideTags: hidden, showTrash: days.isEmpty && others.isEmpty)
+        ForEach(days, id: \.self) { d in
             let kind = SectionKind.day(d)
             let isToday = d == store.today
             let items = visible(section(kind)?.items ?? [])
-            // 筛选时不显示没有匹配事项的日子（今天除外）
-            if activeTag.isEmpty || isToday || !items.isEmpty {
-                SectionView(kind: kind, title: Week.header(for: d), subtitle: isToday ? tr("今天", "Today") : nil,
-                            items: items,
-                            startCollapsed: d < store.today && items.allSatisfy { !$0.status.isOpen },
-                            filterTag: activeTag, filterMark: activeMark, hideTags: hidden)
-            }
+            SectionView(kind: kind, title: Week.header(for: d), subtitle: isToday ? tr("今天", "Today") : nil,
+                        items: items,
+                        startCollapsed: d < store.today && items.allSatisfy { !$0.status.isOpen },
+                        filterTag: activeTag, filterMark: activeMark, hideTags: hidden,
+                        showTrash: others.isEmpty && d == days.last)
         }
-        if activeTag.isEmpty {
-            ForEach(store.doc.sections.filter { if case .other = $0.kind { return true }; return false }, id: \.header) { s in
-                SectionView(kind: s.kind, title: s.header, items: s.items, extra: s.extra)
-            }
+        ForEach(others, id: \.header) { s in
+            SectionView(kind: s.kind, title: s.header, items: s.items, extra: s.extra, showTrash: s.header == others.last?.header)
         }
     }
 
@@ -198,6 +201,11 @@ struct ContentView: View {
         ForEach(groups, id: \.0) { name, rows in
             ProjectGroupView(name: name, rows: rows, filterTag: activeTag, hideTags: hidden)
         }
+        HStack {
+            Spacer()
+            TrashButton()
+        }
+        .padding(.horizontal, 8)
     }
 
     // MARK: 数据
@@ -251,11 +259,13 @@ struct SectionView: View {
     var filterTag = ""
     var filterMark = ""
     var hideTags: Set<String> = []
+    var showTrash = false
     @State private var collapsed: Bool
 
     init(kind: SectionKind, title: String, subtitle: String? = nil, items: [Item], highlight: Bool = false,
-         startCollapsed: Bool = false, extra: [String] = [], filterTag: String = "", filterMark: String = "", hideTags: Set<String> = []) {
+         startCollapsed: Bool = false, extra: [String] = [], filterTag: String = "", filterMark: String = "", hideTags: Set<String> = [], showTrash: Bool = false) {
         self.hideTags = hideTags
+        self.showTrash = showTrash
         self.filterMark = filterMark
         self.kind = kind
         self.title = title
@@ -296,7 +306,16 @@ struct SectionView: View {
                 ForEach(Array(extra.enumerated()), id: \.offset) { _, l in
                     Text(l).font(settings.font(12)).foregroundStyle(.secondary).padding(.leading, 22)
                 }
-                AddRow(kind: kind, tag: filterTag, mark: filterMark)
+                HStack(spacing: 6) {
+                    AddRow(kind: kind, tag: filterTag, mark: filterMark)
+                    Spacer(minLength: 0)
+                    if showTrash { TrashButton() }
+                }
+            } else if showTrash {
+                HStack {
+                    Spacer()
+                    TrashButton()
+                }
             }
         }
         .padding(.horizontal, 8)
@@ -755,5 +774,94 @@ struct KindHeader: View {
             .foregroundStyle(.tertiary)
             .padding(.top, 3)
             .padding(.leading, 2)
+    }
+}
+
+// MARK: - 回收站
+
+/// 不显眼的垃圾桶图标，点开是删除过的事项列表，可以逐条恢复。
+struct TrashButton: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var settings: Settings
+    @State private var open = false
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            Image(systemName: "trash")
+                .font(settings.font(11))
+                .foregroundStyle(.quaternary)
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(store.trash.isEmpty ? tr("回收站是空的", "Trash is empty")
+                                  : tr("回收站：\(store.trash.count) 条", "Trash: \(store.trash.count)"))
+        .popover(isPresented: $open, arrowEdge: .top) {
+            TrashList().environmentObject(store).environmentObject(settings)
+        }
+    }
+}
+
+struct TrashList: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var settings: Settings
+    @State private var confirmEmpty = false
+
+    private static let time: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        return f
+    }()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(tr("回收站", "Trash")).font(settings.font(13, .semibold))
+            if store.trash.isEmpty {
+                Text(tr("没有删除过的事项", "Nothing deleted"))
+                    .font(settings.font(12)).foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(store.trash) { row($0) }
+                    }
+                }
+                .frame(maxHeight: 360)
+                Divider()
+                HStack {
+                    Text(tr("最多保留 \(Store.trashLimit) 条", "Keeps up to \(Store.trashLimit)"))
+                        .font(settings.font(10.5)).foregroundStyle(.tertiary)
+                    Spacer()
+                    Button(tr("清空", "Empty"), role: .destructive) { confirmEmpty = true }
+                        .buttonStyle(.borderless)
+                        .font(settings.font(11.5))
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 320)
+        .confirmationDialog(tr("清空回收站？清空后无法恢复。", "Empty the trash? This can't be undone."), isPresented: $confirmEmpty) {
+            Button(tr("清空", "Empty"), role: .destructive) { store.emptyTrash() }
+            Button(tr("取消", "Cancel"), role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder private func row(_ e: Store.TrashEntry) -> some View {
+        let it = e.item
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            StatusIcon(status: it?.status ?? .todo).font(settings.font(12))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(it.map { $0.plainText.isEmpty ? $0.text : $0.plainText } ?? e.lines.first ?? "")
+                    .font(settings.font(12.5))
+                    .lineLimit(2)
+                Text("\(e.week == store.currentWeek ? "" : e.week + " · ")\(e.header) · \(TrashList.time.string(from: e.deletedAt))")
+                    .font(settings.font(10.5))
+                    .foregroundStyle(.tertiary)
+            }
+            Spacer(minLength: 4)
+            Button(tr("恢复", "Restore")) { store.restore(e) }
+                .buttonStyle(.borderless)
+                .font(settings.font(11.5))
+        }
     }
 }
