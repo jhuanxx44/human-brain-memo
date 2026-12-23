@@ -2,57 +2,44 @@ import Foundation
 
 public enum Status: Character, CaseIterable, Sendable {
     case todo = " "
+    /// 进行中，不分是人还是 AI 在做。
     case doing = "~"
-    /// AI 正在做，人不用管。
-    case ai = ">"
-    /// 卡在人这里：等决定、审阅、登录、给数据。
+    /// 进行中且举手等人介入：等决定、审阅、登录、给数据。
     case waiting = "!"
     case done = "x"
     case dropped = "-"
 
-    /// 点击状态图标时的下一个状态。AI 的两个状态点一下就是完成，其余用右键菜单选。
+    /// 点击状态图标时的下一个状态。
     public var next: Status {
         switch self {
         case .todo: return .doing
-        case .doing, .ai, .waiting: return .done
+        case .doing, .waiting: return .done
         case .done, .dropped: return .todo
         }
     }
 
     public var isOpen: Bool {
         switch self {
-        case .todo, .doing, .ai, .waiting: return true
+        case .todo, .doing, .waiting: return true
         case .done, .dropped: return false
         }
     }
 
-    /// 一级状态。三种进行中共用一个一级状态，只在「谁来做下一步」上不同。
-    public var phase: String {
+    public var label: String {
         switch self {
         case .todo: return "未开始"
-        case .doing, .ai, .waiting: return "进行中"
+        case .doing: return "进行中"
+        case .waiting: return "进行中 · 🙋 等你介入"
         case .done: return "已完成"
         case .dropped: return "放弃"
         }
     }
 
-    /// 二级状态，只有进行中才有。
-    public var owner: String? {
-        switch self {
-        case .doing: return "我在做"
-        case .ai: return "AI 工作中"
-        case .waiting: return "等待人介入"
-        default: return nil
-        }
-    }
-
-    public var label: String { owner.map { "\(phase) · \($0)" } ?? phase }
-
     static func from(_ c: Character) -> Status? {
         switch c {
         case " ": return .todo
-        case "~", "/": return .doing
-        case ">": return .ai
+        // ">" 是旧版的「AI 工作中」，现在并入进行中
+        case "~", "/", ">": return .doing
         case "!": return .waiting
         case "x", "X": return .done
         case "-": return .dropped

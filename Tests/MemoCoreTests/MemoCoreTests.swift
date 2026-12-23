@@ -107,8 +107,9 @@ final class MemoCoreTests: XCTestCase {
 
     func testAgentStatuses() {
         var cur = WeekDoc.parse("## 周一\n- [>] feature: AI 在写 ^a01\n- [!] fix: 等我拍板 ^a02\n- [x] 做完了 ^a03\n", weekId: "2026-W52")
-        XCTAssertEqual(cur.sections[0].items.map(\.status), [.ai, .waiting, .done])
-        XCTAssertTrue(cur.serialize().contains("- [>] feature: AI 在写 ^a01"))
+        XCTAssertEqual(cur.sections[0].items.map(\.status), [.doing, .waiting, .done])
+        // 旧版 [>] 并入进行中，写回时变成 [~]
+        XCTAssertTrue(cur.serialize().contains("- [~] feature: AI 在写 ^a01"))
         XCTAssertTrue(cur.serialize().contains("- [!] fix: 等我拍板 ^a02"))
         var prev: [WeekDoc] = []
         let wed = Week.day(2, from: cur.monday)

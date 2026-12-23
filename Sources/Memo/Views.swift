@@ -343,23 +343,19 @@ struct ProjectGroupView: View {
 
 // MARK: - 行
 
-/// 状态图标只用一个圆：形状表示一级状态，颜色表示轮到谁。
-/// - 空圆 = 未开始，半圆 = 进行中，实心勾 = 已完成，斜线圆 = 放弃
-/// - 灰 = 没人在做，蓝 = 我在做，紫 = AI 工作中，橙 = 等你介入，绿 = 完成
-/// 橙色只留给「等你」，一出现就是要你处理的事。
+/// 状态图标：空圆 = 未开始，蓝色半圆 = 进行中，绿色勾 = 已完成，斜线圆 = 放弃。
+/// 等你介入也是进行中，图标一样，只在标题后多一个 🙋。
 struct StatusIcon: View {
     let status: Status
 
-    static let mine = Color.blue
-    static let ai = Color.purple
+    static let doing = Color.blue
+    /// 🙋 的光环和行左侧竖线
     static let human = Color.orange
 
     var body: some View {
         switch status {
         case .todo: Image(systemName: "circle").foregroundStyle(.secondary)
-        case .doing: Image(systemName: "circle.lefthalf.filled").foregroundStyle(StatusIcon.mine)
-        case .ai: Image(systemName: "circle.lefthalf.filled").foregroundStyle(StatusIcon.ai)
-        case .waiting: Image(systemName: "circle.lefthalf.filled").foregroundStyle(StatusIcon.human)
+        case .doing, .waiting: Image(systemName: "circle.lefthalf.filled").foregroundStyle(StatusIcon.doing)
         case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         case .dropped: Image(systemName: "circle.slash").foregroundStyle(.tertiary)
         }
@@ -381,7 +377,7 @@ struct Chip: View {
 }
 
 /// 「等你」：一个举手 emoji，背后一圈向外扩散、渐隐的橙色光环。
-/// 悬停时向右展开一个叉号，点叉号表示你处理完了，交还给 AI（状态改为 AI 工作中）。
+/// 悬停时向右展开一个叉号，点叉号放下手（状态回到进行中）。
 /// 系统开了「减少动态效果」或 config 关掉 waitingPulse 时光环不动。
 struct WaitingChip: View {
     @EnvironmentObject var settings: Settings
@@ -403,7 +399,7 @@ struct WaitingChip: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help("处理完了，交还给 AI")
+                .help("处理完了，放下手")
                 .transition(.move(edge: .leading).combined(with: .opacity))
             }
         }
@@ -522,7 +518,7 @@ struct ItemRow: View {
                 .onTapGesture { startEdit() }
             if item.status == .waiting {
                 WaitingChip(animate: settings.r.show.waitingPulse && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                            onDismiss: { store.setStatus(item.id, .ai) })
+                            onDismiss: { store.setStatus(item.id, .doing) })
                     .help("等你介入，展开看「要你做」")
             }
             if dayLabel != nil, let k = item.kind { Chip(text: k) }
@@ -559,9 +555,8 @@ struct ItemRow: View {
 
     @ViewBuilder private var menu: some View {
         statusButton(.todo)
-        Menu(item.status.owner == nil ? "进行中" : "✓ 进行中") {
-            ForEach([Status.doing, .ai, .waiting], id: \.self) { statusButton($0, title: $0.owner) }
-        }
+        statusButton(.doing)
+        statusButton(.waiting, title: "🙋 等我介入")
         statusButton(.done)
         statusButton(.dropped)
         if !settings.kindNames.isEmpty {
