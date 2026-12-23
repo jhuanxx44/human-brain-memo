@@ -9,10 +9,10 @@ A macOS desk memo that you and your AI agents maintain together.
 Work in the AI era is fragmented. You have a dozen Claude Code or Codex sessions open, each pushing one thing forward, and your brain can't keep track of what's done, what's stuck, and what's waiting on you. This memo has the agents note it down as they work, so you only have to look.
 
 - **Plain Markdown data**: one file per week in `~/human-brain-memo/weeks/`. The top level holds only `memo.md` and `config.json`. Any AI that can write files can maintain it. No API, plugin, or extra permissions.
-- **Small desktop window**: can stay on top. The menu bar shows just an icon; hover it to see how many items are open today and how many need you. When a file changes, the window refreshes within a second.
-- **Organized by day**: a backlog plus Monday to Sunday. Unfinished items move to today automatically each day, with how long they've been carried over.
-- **Command center**: just four statuses, not started / in progress / done / dropped. When an agent is stuck waiting on you it raises a hand 🙋.
+- **Command center**: an agent marks an item in progress when it starts. When it's stuck on a decision, a review, or a login, it raises a hand 🙋 and writes what it needs from you. A glance at the window shows what's waiting on you.
+- **Organized by day**: a backlog plus Monday to Sunday. Unfinished items carry over to today, showing how long they've been carried.
 - **Three ways to group**: kinds (like `fix:`), marks (any emoji), and tags (`#web`). You define all of them, and all are separate from status. Filter by mark or tag.
+- **Small desktop window**: can stay on top. The menu bar shows just an icon. Left-click it to show or hide the window; hover it to see how many items are open today and how many need you. When a file changes, the window refreshes within a second.
 - **Quiet**: color is reserved for status icons and 🙋. Tags, dates and other details are small gray text.
 
 ## Install
@@ -22,21 +22,38 @@ Requires macOS 14+ and the Xcode command line tools.
 ```bash
 git clone https://github.com/jhuanxx44/human-brain-memo.git
 cd human-brain-memo
-./build.sh            # builds and installs to ~/Applications/Memo.app
-open ~/Applications/Memo.app
+./build.sh                                   # builds and installs to ~/Applications/Human Brain Memo.app
+open ~/Applications/"Human Brain Memo.app"
 ```
 
-For English, set `"language": "en"` in `~/human-brain-memo/config.json`, then delete `memo.md` there so the app regenerates it in English. The app creates both files on first launch. Right-click the menu bar icon to open them or to turn on launch at login. Press ⌘, in the window to open `config.json`. Week files left at the top level by older versions are moved into `weeks/` automatically. If `weeks/` already has that file, the two are merged item by item and the original is kept in `weeks/.merged/`.
+On first launch the app creates `memo.md` and `config.json` in `~/human-brain-memo/`. Right-click the menu bar icon to open them or to turn on launch at login. Press ⌘, in the window to open `config.json`.
+
+For English, set `"language": "en"` in `config.json`, then delete `memo.md` so the app regenerates it in English.
 
 ## Let your AI maintain it
 
-Add one line to your global `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, or any agent's global instructions:
+Add this to your global `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, or any agent's global instructions:
 
 ```markdown
-When working on things I care about, maintain the memo in `~/human-brain-memo/` following `~/human-brain-memo/memo.md`.
+# Work memo
+
+`~/human-brain-memo/` is my work memo. Its rules are in `~/human-brain-memo/memo.md`; read them before editing.
+
+When working on things I care about, update the matching item at these three moments:
+
+- Starting work: mark it `[~]`. If there's no matching item, add one following memo.md.
+- Stopping to wait for me (a decision, review, login, or data): mark it `[!]` and make the first notes line "Needs you: …".
+- Done: mark it `[x]`, and add a notes line with the result or output path if there is one.
 ```
 
 `memo.md` is the only instruction file. The first part is your preferences (what to record, which kinds and tags to use). The last part is the file format the app depends on. Change the preferences freely and the agents will follow them.
+
+Codex's workspace-write sandbox can't write `~/human-brain-memo` by default. Allow it in `~/.codex/config.toml` (use your own path):
+
+```toml
+[sandbox_workspace_write]
+writable_roots = ["/Users/<your-username>/human-brain-memo"]
+```
 
 ## File format
 
@@ -47,29 +64,47 @@ When working on things I care about, maintain the memo in `~/human-brain-memo/` 
 - [ ] Something not scheduled yet #work ^k3p
 
 ## Wed 12-23
-- [~] feature: 🚩 A feature an AI is building #work @claude ↩12-22 ^d4m
+- [~] 🚩 Something an AI is working on #work @claude ↩12-22 ^d4m
     Notes are indented 4 spaces and can span several lines.
-- [!] fix: A bug waiting on your call #work @codex ^e7q
+- [!] Something waiting on your call #work @codex ^e7q
     Needs you: pick option A or B.
-- [~] feature: Something you're doing yourself #work ^m2c
-- [x] fix: A fixed bug #work ^e9x
+- [~] Something you're doing yourself #work ^m2c
+- [x] Something finished #work ^e9x
 ```
 
 | Syntax | Meaning |
 |---|---|
 | `[ ]` `[~]` `[x]` `[-]` | Not started, in progress (you or an AI), done, dropped |
 | `[!]` | In progress and needs you: a decision, review, login, or data. Shown as 🙋 in the window. The old `[>]` is read as in progress |
-| `fix:` | Kind. None by default; only kinds defined in `kinds` in config.json are recognized |
 | `🚩` | Mark: another layer of grouping, at the start of the title, defined in config.json. Unrelated to status |
+| `fix:` | Kind, at the very start of the title. None by default; only kinds defined in `kinds` in config.json are recognized |
 | `#work` | Tag (`#` followed by a digit is not a tag) |
 | `@claude` | Which AI added it |
 | `↩12-22` | The date an item was first carried over from, written by the app |
 | `^d4m` | Item ID, filled in by the app |
 | `Formerly: …` | A notes line. When you rename an item in the window, the app adds the old title, so agents can still find it by the old name |
 
-Status icons: empty circle is not started, blue half circle is in progress, green check is done, slashed circle is dropped. Click the icon to cycle not started → in progress → done. ⌥-click to drop. Right-click to pick any status. Items that need you show a pulsing 🙋 after the title. Hover over it to reveal an ✕, and click the ✕ to lower the hand and return the item to in progress.
+## Using the window
 
-Click a title to edit it. Click elsewhere on a row to show its notes. Tags carried by more than half of this week's items aren't repeated on every row, but you can still filter by them from the tag menu in the toolbar. "↩Nd" shows after 3 days of carry-over and turns red after 5. Every change in the window rereads the file from disk first, so it never overwrites what an agent just wrote. Right-click an item to delete it. Deleted items go to the trash: a faint trash can at the right end of the last "Add" row. Open it to restore items one by one (it keeps up to 200, stored in `weeks/.trash.json`). Restored items go back to their original section; unfinished ones from an earlier day go to today. Items an AI deletes by editing the file don't go to the trash. Undo is in the toolbar. If an agent changed the file after your edit, undo is cancelled instead of wiping the agent's changes. Content the app doesn't recognize (paragraphs, code blocks, custom headings) stays where it was. If a file isn't valid UTF-8, the app warns and doesn't write to it.
+- **Status**: empty circle is not started, blue half circle is in progress, green check is done, slashed circle is dropped. Click the icon to cycle not started → in progress → done. ⌥-click to drop. Right-click to pick any status.
+- **🙋**: items that need you show a pulsing 🙋 after the title. Expand the notes to see what for. When you're done, hover over 🙋 and click the ✕ that appears to lower the hand; the item goes back to in progress.
+- **Editing**: click a title to edit it. Click elsewhere on a row to show its notes.
+- **Carry-over**: unfinished items from earlier days move to today, and old weeks' backlog merges into this week's. This runs when the app starts and at midnight. Nothing moves while the app is closed; it catches up the next time it opens. "↩Nd" shows after 3 days and turns red after 5.
+- **Tags**: tags carried by more than half of this week's items aren't repeated on every row, but you can still filter by them from the tag menu in the toolbar.
+- **Delete and trash**: right-click to delete. Deleted items go to the trash: a faint trash can at the right end of the last "Add" row. Open it to restore items one by one (it keeps up to 200, stored in `weeks/.trash.json`). Restored items go back to their original section; unfinished ones from an earlier day go to today.
+- **Undo**: the undo button in the toolbar reverts your last change in the window.
+
+## Editing alongside AIs
+
+The app and several agents edit the same files at the same time. The app avoids overwriting their work like this:
+
+- Every change in the window rereads the file first, and checks again just before writing. If the file changed, the change is redone on the new content.
+- If the item you're changing was just deleted or re-IDed by an agent, nothing is written and the window says so.
+- Notes lines an agent adds while you're editing the notes are kept when you save.
+- Undo first checks the file is still what the app last wrote. If an agent changed it since, undo is cancelled rather than wiping the agent's changes.
+- Content the app doesn't recognize (paragraphs, code blocks, custom headings, text after a section header) stays where it was.
+- If a file isn't valid UTF-8, the app warns and doesn't write to it.
+- Items an agent deletes by editing the file don't go to the trash.
 
 ## Configuration: `~/human-brain-memo/config.json`
 
@@ -107,7 +142,7 @@ Every field is optional and falls back to its default. Changes apply within a se
 
 | Field | Effect |
 |---|---|
-| `language` | UI language: `zh` Chinese (default) or `en` English. Also decides the section headers (`## Backlog` / `## 待排`) and the former-name prefix the app writes. Both are accepted when reading. After switching, delete `memo.md` to get the English version |
+| `language` | UI language: `zh` Chinese (default) or `en` English. Also decides the headers of sections the app creates (`## Backlog` / `## 待排`) and the former-name prefix. Both are accepted when reading. After switching, delete `memo.md` to get the English version |
 | `font.family` | Font name. Empty means the system font |
 | `font.size` | Body text size (8–40). Other text scales with it |
 | `theme.background` | Window background, `#RRGGBB` or `#RRGGBBAA`. The window is always light and ignores system dark mode |
@@ -125,6 +160,11 @@ Every field is optional and falls back to its default. Changes apply within a se
 
 How kinds, marks and tags are **used** (what each kind means, who adds marks, which tags exist) goes in `memo.md` for the agents. `config.json` only controls how the window looks.
 
+## Upgrading from an older version
+
+- Older versions installed as `~/Applications/Memo.app`. Running `./build.sh` again installs `Human Brain Memo.app` and removes the old one. If you had launch at login on, turn it on again from the right-click menu.
+- Older versions kept week files at the top of `~/human-brain-memo/`. The new version moves them into `weeks/` on launch. If `weeks/` already has that file, the two are merged item by item and the original is kept in `weeks/.merged/`. `memo.md` is never rewritten automatically, so update the file path in it to `weeks/` yourself.
+
 ## Development
 
 ```bash
@@ -133,13 +173,13 @@ MEMO_DIR=/tmp/memo-dev swift run   # debug against a temp folder, leaving real d
 ```
 
 - `Sources/MemoCore/`: data model, Markdown parsing and serialization, carry-over. No UI dependencies
-- `Sources/Memo/`: SwiftUI window, menu bar, file watching, config
+- `Sources/Memo/`: SwiftUI window, menu bar, file watching, config, trash
 
 ## Known gaps
 
 - macOS only
 - No global shortcut, no drag-to-reorder
-- Codex's workspace-write sandbox can't write `~/human-brain-memo` by default; add it to `writable_roots`
+- Carry-over only happens while the app is running
 
 ## License
 
