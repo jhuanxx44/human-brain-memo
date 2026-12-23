@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let b = statusItem.button {
             b.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "Human Brain Memo")
-            b.imagePosition = .imageLeading
+            b.imagePosition = .imageOnly
             b.target = self
             b.action = #selector(statusClicked)
             b.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -118,19 +118,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// 菜单栏显示今天未完成的数量。
+    /// 菜单栏只显示图标，数量放在悬停提示里。
     private func updateBadge(doc: WeekDoc, today: Date) {
         guard doc.weekId == Week.id(for: today) else { return }
         let open = doc.sections.first { $0.kind == .day(today) }?.items.filter { $0.status.isOpen }.count ?? 0
         let waiting = doc.sections.flatMap(\.items).filter { $0.status == .waiting }.count
-        let font = NSFont.menuBarFont(ofSize: 0)
-        let title = NSMutableAttributedString(string: open > 0 ? " \(open)" : "", attributes: [.font: font])
-        if waiting > 0 {
-            title.append(NSAttributedString(string: tr(" 待你 \(waiting)", " 🙋 \(waiting)"), attributes: [
-                .font: NSFont.systemFont(ofSize: font.pointSize, weight: .bold),
-                .foregroundColor: NSColor.systemOrange,
-            ]))
-        }
-        statusItem.button?.attributedTitle = title
         statusItem.button?.toolTip = waiting > 0
             ? tr("今天未完成 \(open) 条，\(waiting) 条等你介入", "\(open) open today, \(waiting) need you")
             : tr("今天未完成 \(open) 条", "\(open) open today")

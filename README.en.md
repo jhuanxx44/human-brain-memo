@@ -9,9 +9,9 @@ A macOS desk memo that you and your AI agents maintain together.
 Work in the AI era is fragmented. You have a dozen Claude Code or Codex sessions open, each pushing one thing forward, and your brain can't keep track of what's done, what's stuck, and what's waiting on you. This memo has the agents note it down as they work, so you only have to look.
 
 - **Plain Markdown data**: one file per week in `~/human-brain-memo/weeks/`. The top level holds only `memo.md` and `config.json`. Any AI that can write files can maintain it. No API, plugin, or extra permissions.
-- **Small desktop window**: can stay on top. The menu bar shows how many items are open today. When a file changes, the window refreshes within a second.
+- **Small desktop window**: can stay on top. The menu bar shows just an icon; hover it to see how many items are open today and how many need you. When a file changes, the window refreshes within a second.
 - **Organized by day**: a backlog plus Monday to Sunday. Unfinished items move to today automatically each day, with how long they've been carried over.
-- **Command center**: just four statuses, not started / in progress / done / dropped. When an agent is stuck waiting on you it raises a hand 🙋, and the menu bar shows how many items need you.
+- **Command center**: just four statuses, not started / in progress / done / dropped. When an agent is stuck waiting on you it raises a hand 🙋.
 - **Three ways to group**: kinds (like `fix:`), marks (any emoji), and tags (`#web`). You define all of them, and all are separate from status. Filter by mark or tag.
 - **Quiet**: color is reserved for status icons and 🙋. Tags, dates and other details are small gray text.
 
@@ -58,7 +58,7 @@ When working on things I care about, maintain the memo in `~/human-brain-memo/` 
 | Syntax | Meaning |
 |---|---|
 | `[ ]` `[~]` `[x]` `[-]` | Not started, in progress (you or an AI), done, dropped |
-| `[!]` | In progress and needs you: a decision, review, login, or data. Shown as 🙋 in the window and counted in the menu bar. The old `[>]` is read as in progress |
+| `[!]` | In progress and needs you: a decision, review, login, or data. Shown as 🙋 in the window. The old `[>]` is read as in progress |
 | `fix:` | Kind. None by default; only kinds defined in `kinds` in config.json are recognized |
 | `🚩` | Mark: another layer of grouping, at the start of the title, defined in config.json. Unrelated to status |
 | `#work` | Tag (`#` followed by a digit is not a tag) |
