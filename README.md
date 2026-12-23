@@ -1,5 +1,7 @@
 # human-brain-memo
 
+中文 | [English](README.en.md)
+
 一个给人和 AI 共同维护的 macOS 桌面备忘录。
 
 <img src="docs/screenshot.png" alt="Human Brain Memo 截图" width="480">
@@ -75,6 +77,7 @@ open ~/Applications/Memo.app
 
 ```json
 {
+  "language": "zh",
   "font": { "family": "", "size": 13 },
   "theme": {
     "background": "#FEF8DB",
@@ -104,6 +107,7 @@ open ~/Applications/Memo.app
 
 | 字段 | 作用 |
 |---|---|
+| `language` | 界面语言：`zh` 中文（默认）或 `en` 英文。也决定 App 写入周文件时的节标题（`## 待排` / `## Backlog`）和曾用名前缀。读取时两种都认。切到英文后删掉 `memo.md`，会重新生成英文版 |
 | `font.family` | 字体名，留空用系统字体 |
 | `font.size` | 正文字号（8–40），其他文字等比缩放 |
 | `theme.background` | 窗口背景，`#RRGGBB` 或 `#RRGGBBAA`。窗口固定浅色，不跟随系统深色模式 |
@@ -135,7 +139,6 @@ MEMO_DIR=/tmp/memo-dev swift run   # 用临时目录调试，不碰真实数据
 
 - 只支持 macOS
 - 没有全局快捷键，不支持拖拽排序
-- 界面文字只有中文
 - Codex 的 workspace-write 沙箱默认写不了 `~/human-brain-memo`，需要把它加进 `writable_roots`
 
 ## License

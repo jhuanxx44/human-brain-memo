@@ -91,7 +91,7 @@ final class Store: ObservableObject {
                 try new.write(to: u, atomically: true, encoding: .utf8)
                 batch.append((u, old))
             } catch {
-                lastError = "写入失败：\(error.localizedDescription)"
+                lastError = tr("写入失败：", "Couldn't write file: ") + error.localizedDescription
             }
         }
         if undoable && !batch.isEmpty {

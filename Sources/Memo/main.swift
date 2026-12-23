@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return }
             self.store.reload()
             self.window.backgroundColor = self.settings.nsPaper
+            self.updateBadge(doc: self.store.doc, today: self.store.today)
         }
         if !window.setFrameUsingName("MemoMain") { window.center() }
         window.setFrameAutosaveName("MemoMain")
@@ -37,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let b = statusItem.button {
-            b.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "备忘录")
+            b.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "Human Brain Memo")
             b.imagePosition = .imageLeading
             b.target = self
             b.action = #selector(statusClicked)
@@ -86,13 +87,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let font = NSFont.menuBarFont(ofSize: 0)
         let title = NSMutableAttributedString(string: open > 0 ? " \(open)" : "", attributes: [.font: font])
         if waiting > 0 {
-            title.append(NSAttributedString(string: " 待你 \(waiting)", attributes: [
+            title.append(NSAttributedString(string: tr(" 待你 \(waiting)", " 🙋 \(waiting)"), attributes: [
                 .font: NSFont.systemFont(ofSize: font.pointSize, weight: .bold),
                 .foregroundColor: NSColor.systemOrange,
             ]))
         }
         statusItem.button?.attributedTitle = title
-        statusItem.button?.toolTip = waiting > 0 ? "今天未完成 \(open) 条，\(waiting) 条等你介入" : "今天未完成 \(open) 条"
+        statusItem.button?.toolTip = waiting > 0
+            ? tr("今天未完成 \(open) 条，\(waiting) 条等你介入", "\(open) open today, \(waiting) need you")
+            : tr("今天未完成 \(open) 条", "\(open) open today")
     }
 
     func showWindow() {
@@ -103,14 +106,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func statusClicked() {
         if NSApp.currentEvent?.type == .rightMouseUp {
             let m = NSMenu()
-            m.addItem(withTitle: "打开数据目录", action: #selector(openFolder), keyEquivalent: "").target = self
-            m.addItem(withTitle: "编辑 config.json", action: #selector(openConfig), keyEquivalent: "").target = self
-            m.addItem(withTitle: "编辑 memo.md", action: #selector(openMemo), keyEquivalent: "").target = self
-            let login = m.addItem(withTitle: "开机启动", action: #selector(toggleLogin), keyEquivalent: "")
+            m.addItem(withTitle: tr("打开数据目录", "Open data folder"), action: #selector(openFolder), keyEquivalent: "").target = self
+            m.addItem(withTitle: tr("编辑 config.json", "Edit config.json"), action: #selector(openConfig), keyEquivalent: "").target = self
+            m.addItem(withTitle: tr("编辑 memo.md", "Edit memo.md"), action: #selector(openMemo), keyEquivalent: "").target = self
+            let login = m.addItem(withTitle: tr("开机启动", "Launch at login"), action: #selector(toggleLogin), keyEquivalent: "")
             login.target = self
             login.state = SMAppService.mainApp.status == .enabled ? .on : .off
             m.addItem(.separator())
-            m.addItem(withTitle: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            m.addItem(withTitle: tr("退出", "Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             statusItem.menu = m
             statusItem.button?.performClick(nil)
             statusItem.menu = nil
@@ -128,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
             else { try SMAppService.mainApp.register() }
         } catch {
-            store.lastError = "开机启动设置失败：\(error.localizedDescription)"
+            store.lastError = tr("开机启动设置失败：", "Couldn't change launch at login: ") + error.localizedDescription
         }
     }
 }

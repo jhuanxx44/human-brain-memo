@@ -4,7 +4,25 @@ import XCTest
 final class MemoCoreTests: XCTestCase {
     // 类别默认为空（由用户在 config.json 定义），测试里自己设一组。
     override func setUp() { Kinds.names = ["insight", "feature", "fix"] }
-    override func tearDown() { Kinds.names = [] }
+    override func tearDown() { Kinds.names = []; Lang.current = .zh }
+
+    func testEnglish() {
+        Lang.current = .en
+        // 英文模式下中英文节标题都认，写回时统一成英文
+        let doc = WeekDoc.parse("## Backlog\n- [ ] a ^a01\n\n## 周三 12-23\n- [~] b ^a02\n\n## thu 12-24\n- [ ] c ^a03\n", weekId: "2026-W52")
+        XCTAssertEqual(doc.sections.map(\.header), ["Backlog", "Wed 12-23", "Thu 12-24"])
+        XCTAssertTrue(doc.serialize().contains("## Wed 12-23\n- [~] b ^a02"))
+
+        var it = Item(text: "Login page", notes: ["曾用名：Old"])
+        XCTAssertEqual(it.formerNames, ["Old"])
+        it.rename(to: "Checkout page")
+        XCTAssertEqual(it.notes.last, "Formerly: Login page")
+        XCTAssertEqual(it.visibleNotes, [])
+        XCTAssertEqual(it.formerNames, ["Old", "Login page"])
+
+        Lang.current = .zh
+        XCTAssertEqual(WeekDoc.parse("## Backlog\n- [ ] a\n", weekId: "2026-W52").sections[0].header, "待排")
+    }
 
     func testNoKindsByDefault() {
         Kinds.names = []

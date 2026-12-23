@@ -7,7 +7,10 @@ public enum Week {
         return c
     }
 
-    public static let dayNames = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+    static let zhDays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+    static let enDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    public static var dayNames: [String] { Lang.current == .en ? enDays : zhDays }
+    public static var backlogHeader: String { tr("待排", "Backlog") }
 
     public static func id(for date: Date) -> String {
         let c = cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
@@ -119,7 +122,10 @@ extension WeekDoc {
     static func classify(header: String, monday: Date) -> SectionKind {
         let h = header.trimmingCharacters(in: .whitespaces)
         if h.hasPrefix("待排") || h.lowercased().hasPrefix("backlog") { return .backlog }
-        for (i, name) in Week.dayNames.enumerated() where h.hasPrefix(name) {
+        for (i, name) in Week.zhDays.enumerated() where h.hasPrefix(name) {
+            return .day(Week.day(i, from: monday))
+        }
+        for (i, name) in Week.enDays.enumerated() where h.lowercased().hasPrefix(name.lowercased()) {
             return .day(Week.day(i, from: monday))
         }
         if h.hasPrefix("周天") { return .day(Week.day(6, from: monday)) }
@@ -170,7 +176,7 @@ extension WeekDoc {
             }
             let indented = line.hasPrefix(" ") || line.hasPrefix("\t")
             if !indented, let item = Item.parse(line: line) {
-                if cur == nil { cur = Section(kind: .backlog, header: "待排") }
+                if cur == nil { cur = Section(kind: .backlog, header: Week.backlogHeader) }
                 cur!.items.append(item)
                 inItem = true
                 pendingBlanks = 0
@@ -195,7 +201,7 @@ extension WeekDoc {
 
         for s in doc.sections.indices {
             switch doc.sections[s].kind {
-            case .backlog: doc.sections[s].header = "待排"
+            case .backlog: doc.sections[s].header = Week.backlogHeader
             case .day(let d): doc.sections[s].header = Week.header(for: d)
             case .other: break
             }

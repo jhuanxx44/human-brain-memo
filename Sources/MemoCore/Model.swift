@@ -1,5 +1,14 @@
 import Foundation
 
+/// 界面和写入文件时用的语言，由 config.json 的 language 决定。解析时两种语言都认。只在主线程修改。
+public enum Lang: String, Sendable {
+    case zh, en
+    nonisolated(unsafe) public static var current: Lang = .zh
+}
+
+/// 按当前语言取文案。
+public func tr(_ zh: String, _ en: String) -> String { Lang.current == .en ? en : zh }
+
 public enum Status: Character, CaseIterable, Sendable {
     case todo = " "
     /// 进行中，不分是人还是 AI 在做。
@@ -27,11 +36,11 @@ public enum Status: Character, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .todo: return "未开始"
-        case .doing: return "进行中"
-        case .waiting: return "进行中 · 🙋 等你介入"
-        case .done: return "已完成"
-        case .dropped: return "放弃"
+        case .todo: return tr("未开始", "Not started")
+        case .doing: return tr("进行中", "In progress")
+        case .waiting: return tr("进行中 · 🙋 等你介入", "In progress · 🙋 needs you")
+        case .done: return tr("已完成", "Done")
+        case .dropped: return tr("放弃", "Dropped")
         }
     }
 
@@ -123,15 +132,20 @@ public struct Item: Identifiable, Equatable, Sendable {
         return t.isEmpty ? mark : "\(mark) \(t)"
     }
 
-    /// 说明行里记录旧标题的前缀。
-    public static let formerNamePrefix = "曾用名："
+    /// 说明行里记录旧标题的前缀。写入时用当前语言，读取时两种都认。
+    public static var formerNamePrefix: String { tr("曾用名：", "Formerly: ") }
+    static let formerNamePrefixes = ["曾用名：", "Formerly: ", "Formerly:"]
+
+    private static func stripFormerName(_ line: String) -> String? {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        for p in formerNamePrefixes where t.hasPrefix(p) { return String(t.dropFirst(p.count)).trimmingCharacters(in: .whitespaces) }
+        return nil
+    }
 
     /// 去掉标记、#标签、@AI 之后的名字，用来判断是不是改了名。
     public var coreName: String { Item(text: textWithMark(nil)).plainText }
 
-    public static func isFormerName(_ line: String) -> Bool {
-        line.trimmingCharacters(in: .whitespaces).hasPrefix(formerNamePrefix)
-    }
+    public static func isFormerName(_ line: String) -> Bool { stripFormerName(line) != nil }
 
     /// 窗口里显示和编辑的说明：不含「曾用名」行，那些只留在文件里给 AI 看。
     public var visibleNotes: [String] { notes.filter { !Item.isFormerName($0) } }
@@ -142,10 +156,7 @@ public struct Item: Identifiable, Equatable, Sendable {
     }
 
     public var formerNames: [String] {
-        notes.compactMap { n in
-            let t = n.trimmingCharacters(in: .whitespaces)
-            return t.hasPrefix(Item.formerNamePrefix) ? String(t.dropFirst(Item.formerNamePrefix.count)) : nil
-        }
+        notes.compactMap(Item.stripFormerName)
     }
 
     /// 改标题（可以带类别前缀）。名字本身变了时，把旧名记进说明行，
@@ -247,7 +258,7 @@ public struct WeekDoc: Equatable, Sendable {
         if let i = sectionIndex(kind) { return i }
         let header: String
         switch kind {
-        case .backlog: header = "待排"
+        case .backlog: header = Week.backlogHeader
         case .day(let d): header = Week.header(for: d)
         case .other(let h): header = h
         }

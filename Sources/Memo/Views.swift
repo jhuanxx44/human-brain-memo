@@ -73,18 +73,18 @@ struct ContentView: View {
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(store.isCurrentWeek ? .primary : .secondary)
                     .onTapGesture { store.show(week: store.currentWeek) }
-                    .help("点击回到本周")
+                    .help(tr("点击回到本周", "Back to this week"))
                 Button { store.show(week: Week.shift(store.viewWeek, by: 1)) } label: { Image(systemName: "chevron.right") }
             }
             if store.canUndo {
-                Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }.help("撤销上一步")
+                Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }.help(tr("撤销上一步", "Undo"))
             }
             Button { store.pinned.toggle() } label: {
                 Image(systemName: store.pinned ? "pin.fill" : "pin")
             }
-            .help(store.pinned ? "取消置顶" : "置顶")
+            .help(store.pinned ? tr("取消置顶", "Unpin") : tr("置顶", "Keep on top"))
             Button { NSWorkspace.shared.open(Store.dir) } label: { Image(systemName: "folder") }
-                .help("打开数据目录")
+                .help(tr("打开数据目录", "Open data folder"))
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 10)
@@ -100,13 +100,13 @@ struct ContentView: View {
     @ViewBuilder private var filterControls: some View {
         if !allTags.isEmpty || !tagFilter.isEmpty {
             Menu {
-                Button { tagFilter = "" } label: { Label("全部", systemImage: activeTag.isEmpty ? "checkmark" : "") }
+                Button { tagFilter = "" } label: { Label(tr("全部", "All"), systemImage: activeTag.isEmpty ? "checkmark" : "") }
                 Divider()
                 ForEach(allTags, id: \.self) { t in
                     Button { tagFilter = t } label: { Label("#\(t)", systemImage: activeTag == t ? "checkmark" : "") }
                 }
             } label: {
-                Text(activeTag.isEmpty ? "全部标签" : "#\(activeTag)")
+                Text(activeTag.isEmpty ? tr("全部标签", "All tags") : "#\(activeTag)")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -164,19 +164,19 @@ struct ContentView: View {
         let todayKind = SectionKind.day(store.today)
         SectionView(kind: todayKind, title: Week.header(for: store.today),
                     items: visible(section(todayKind)?.items ?? []), filterTag: activeTag, hideTags: hidden)
-        SectionView(kind: .backlog, title: "待排", items: visible(section(.backlog)?.items ?? []),
+        SectionView(kind: .backlog, title: Week.backlogHeader, items: visible(section(.backlog)?.items ?? []),
                     filterTag: activeTag, hideTags: hidden)
     }
 
     @ViewBuilder private var weekView: some View {
-        SectionView(kind: .backlog, title: "待排", items: visible(section(.backlog)?.items ?? []), filterTag: activeTag, hideTags: hidden)
+        SectionView(kind: .backlog, title: Week.backlogHeader, items: visible(section(.backlog)?.items ?? []), filterTag: activeTag, hideTags: hidden)
         ForEach(weekDays, id: \.self) { d in
             let kind = SectionKind.day(d)
             let isToday = d == store.today
             let items = visible(section(kind)?.items ?? [])
             // 筛选时不显示没有匹配事项的日子（今天除外）
             if activeTag.isEmpty || isToday || !items.isEmpty {
-                SectionView(kind: kind, title: Week.header(for: d), subtitle: isToday ? "今天" : nil,
+                SectionView(kind: kind, title: Week.header(for: d), subtitle: isToday ? tr("今天", "Today") : nil,
                             items: items,
                             startCollapsed: d < store.today && items.allSatisfy { !$0.status.isOpen },
                             filterTag: activeTag, hideTags: hidden)
@@ -192,7 +192,7 @@ struct ContentView: View {
     @ViewBuilder private var projectView: some View {
         let groups = projectGroups
         if groups.isEmpty {
-            Text("本周还没有事项").foregroundStyle(.secondary).padding()
+            Text(tr("本周还没有事项", "Nothing this week yet")).foregroundStyle(.secondary).padding()
         }
         ForEach(groups, id: \.0) { name, rows in
             ProjectGroupView(name: name, rows: rows, filterTag: activeTag, hideTags: hidden)
@@ -219,7 +219,7 @@ struct ContentView: View {
         for s in store.doc.sections {
             let label: String
             switch s.kind {
-            case .backlog: label = "待排"
+            case .backlog: label = Week.backlogHeader
             case .day(let d): label = Week.dayNames[Week.dayIndex(d)]
             case .other(let h): label = h
             }
@@ -316,7 +316,7 @@ struct ProjectGroupView: View {
                     .font(.system(size: 9, weight: .bold))
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
                     .foregroundStyle(.tertiary)
-                Text(name == "未归类" ? name : "#\(name)").font(settings.font(13, .semibold))
+                Text(name == "未归类" ? tr("未归类", "Untagged") : "#\(name)").font(settings.font(13, .semibold))
                 Spacer()
                 if settings.r.show.progress {
                     Text("\(rows.filter { $0.0.status == .done }.count)/\(rows.filter { $0.0.status != .dropped }.count)")
@@ -399,7 +399,7 @@ struct WaitingChip: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help("处理完了，放下手")
+                .help(tr("处理完了，放下手", "Handled, lower the hand"))
                 .transition(.move(edge: .leading).combined(with: .opacity))
             }
         }
@@ -458,7 +458,7 @@ struct ItemRow: View {
                     StatusIcon(status: item.status).font(settings.font(14))
                 }
                 .buttonStyle(.plain)
-                .help("\(item.status.label)。点击切换，⌥ 点击放弃")
+                .help(tr("\(item.status.label)。点击切换，⌥ 点击放弃", "\(item.status.label). Click to change, ⌥-click to drop"))
 
                 if editing {
                     TextField("", text: $draft, axis: .vertical)
@@ -481,7 +481,7 @@ struct ItemRow: View {
             .onTapGesture { if !editing { toggleExpand() } }
 
             if expanded {
-                TextField("详细说明（⌥↩ 换行，↩ 保存）", text: $noteDraft, axis: .vertical)
+                TextField(tr("详细说明（⌥↩ 换行，↩ 保存）", "Notes (⌥↩ new line, ↩ save)"), text: $noteDraft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(settings.font(12))
                     .foregroundStyle(.secondary)
@@ -519,7 +519,7 @@ struct ItemRow: View {
             if item.status == .waiting {
                 WaitingChip(animate: settings.r.show.waitingPulse && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                             onDismiss: { store.setStatus(item.id, .doing) })
-                    .help("等你介入，展开看「要你做」")
+                    .help(tr("等你介入，展开看「要你做」", "Needs you. Expand to see what for"))
             }
             if dayLabel != nil, let k = item.kind { Chip(text: k) }
             if let dayLabel { Chip(text: dayLabel) }
@@ -534,8 +534,8 @@ struct ItemRow: View {
                 let n = Week.daysBetween(d, store.today)
                 // 拖了 3 天才提醒，5 天以上变红
                 if n >= 3 {
-                    Chip(text: "↩\(n)天", color: n >= 5 ? .red : nil)
-                        .help("从 \(Week.header(for: d)) 顺延过来")
+                    Chip(text: tr("↩\(n)天", "↩\(n)d"), color: n >= 5 ? .red : nil)
+                        .help(tr("从 \(Week.header(for: d)) 顺延过来", "Carried over from \(Week.header(for: d))"))
                 }
             }
         }
@@ -550,48 +550,48 @@ struct ItemRow: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(expanded ? "收起说明" : (item.visibleNotes.isEmpty ? "添加说明" : "展开说明"))
+        .help(expanded ? tr("收起说明", "Hide notes") : (item.visibleNotes.isEmpty ? tr("添加说明", "Add notes") : tr("展开说明", "Show notes")))
     }
 
     @ViewBuilder private var menu: some View {
         statusButton(.todo)
         statusButton(.doing)
-        statusButton(.waiting, title: "🙋 等我介入")
+        statusButton(.waiting, title: tr("🙋 等我介入", "🙋 Needs me"))
         statusButton(.done)
         statusButton(.dropped)
         if !settings.kindNames.isEmpty {
-            Menu("类别") {
+            Menu(tr("类别", "Kind")) {
                 ForEach(settings.kindNames, id: \.self) { k in
                     Button { store.setKind(item.id, k) } label: {
                         Label(k, systemImage: item.kind == k ? "checkmark" : "")
                     }
                 }
-                Button("无") { store.setKind(item.id, nil) }
+                Button(tr("无", "None")) { store.setKind(item.id, nil) }
             }
         }
         if !settings.r.marks.isEmpty {
-            Menu("标记") {
+            Menu(tr("标记", "Mark")) {
                 ForEach(settings.r.marks, id: \.mark) { p in
                     Button { store.setMark(item.id, p.mark) } label: {
                         Label(p.label.isEmpty ? p.mark : "\(p.mark) \(p.label)",
                               systemImage: item.mark == p.mark ? "checkmark" : "")
                     }
                 }
-                Button("无") { store.setMark(item.id, nil) }
+                Button(tr("无", "None")) { store.setMark(item.id, nil) }
             }
         }
         Divider()
-        Button("编辑标题", action: startEdit)
-        Button(expanded ? "收起说明" : "展开说明", action: toggleExpand)
+        Button(tr("编辑标题", "Edit title"), action: startEdit)
+        Button(expanded ? tr("收起说明", "Hide notes") : tr("展开说明", "Show notes"), action: toggleExpand)
         Divider()
-        Button("移到今天") { store.move(item.id, to: .day(store.today)) }
-        Button("移到待排") { store.move(item.id, to: .backlog) }
+        Button(tr("移到今天", "Move to today")) { store.move(item.id, to: .day(store.today)) }
+        Button(tr("移到待排", "Move to backlog")) { store.move(item.id, to: .backlog) }
         Divider()
-        Button("复制 ID ^\(item.id)") {
+        Button(tr("复制 ID ^\(item.id)", "Copy ID ^\(item.id)")) {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(item.id, forType: .string)
         }
-        Button("删除", role: .destructive) { store.delete(item.id) }
+        Button(tr("删除", "Delete"), role: .destructive) { store.delete(item.id) }
     }
 
     private func statusButton(_ s: Status, title: String? = nil) -> some View {
@@ -638,7 +638,9 @@ struct AddRow: View {
 
     private var placeholder: String {
         let kinds = settings.kindNames.map { "\($0):" }.joined(separator: " / ")
-        return kinds.isEmpty ? "新事项，可写 #标签，↩ 添加" : "\(kinds) 开头，可写 #标签，↩ 添加"
+        return kinds.isEmpty
+            ? tr("新事项，可写 #标签，↩ 添加", "New item, #tags OK, ↩ to add")
+            : tr("\(kinds) 开头，可写 #标签，↩ 添加", "Start with \(kinds), #tags OK, ↩ to add")
     }
 
     var body: some View {
@@ -666,7 +668,7 @@ struct AddRow: View {
             .onAppear { DispatchQueue.main.async { focus = true } }
         } else {
             Button { adding = true } label: {
-                Label("添加", systemImage: "plus").font(settings.font(11.5)).foregroundStyle(.tertiary)
+                Label(tr("添加", "Add"), systemImage: "plus").font(settings.font(11.5)).foregroundStyle(.tertiary)
             }
             .buttonStyle(.plain)
             .padding(.leading, 1)
@@ -714,7 +716,7 @@ struct KindGroup {
         }
         let rest = byMark(items.filter { $0.kind == nil || !kinds.contains($0.kind!) })
         if !rest.isEmpty {
-            out.append(KindGroup(title: "未分类", kind: nil, items: rest, showHeader: headers && !out.isEmpty))
+            out.append(KindGroup(title: tr("未分类", "Other"), kind: nil, items: rest, showHeader: headers && !out.isEmpty))
         }
         return out
     }

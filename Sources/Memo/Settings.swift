@@ -8,9 +8,9 @@ enum ViewMode: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .today: return "今天"
-        case .week: return "本周"
-        case .project: return "项目"
+        case .today: return tr("今天", "Today")
+        case .week: return tr("本周", "Week")
+        case .project: return tr("项目", "Projects")
         }
     }
 }
@@ -36,6 +36,7 @@ struct ConfigFile: Codable {
         var waitingPulse: Bool?
     }
 
+    var language: String?
     var font: FontConf?
     var theme: ThemeConf?
     var kinds: [KindConf]?
@@ -62,6 +63,7 @@ struct ShowOptions: Equatable {
 
 /// 合并默认值之后的配置。
 struct Resolved: Equatable {
+    var language: Lang = .zh
     var fontFamily = ""
     var fontSize: CGFloat = 13
     var background = "#FEF8DB"
@@ -78,6 +80,10 @@ struct Resolved: Equatable {
     init() {}
 
     init(_ c: ConfigFile) {
+        if let l = c.language?.trimmingCharacters(in: .whitespaces).lowercased(), l.hasPrefix("en") { language = .en }
+        if c.marks == nil && language == .en {
+            marks = [MarkStyle(mark: "🔥", label: "Urgent"), MarkStyle(mark: "🚩", label: "Key")]
+        }
         if let f = c.font?.family { fontFamily = f.trimmingCharacters(in: .whitespaces) }
         if let s = c.font?.size, s >= 8, s <= 40 { fontSize = CGFloat(s) }
         if let t = c.theme {
@@ -132,7 +138,6 @@ final class Settings: ObservableObject {
     init() {
         try? FileManager.default.createDirectory(at: Store.dir, withIntermediateDirectories: true)
         Settings.writeIfMissing(Settings.url, Settings.defaultConfig)
-        Settings.writeIfMissing(Settings.memoURL, Settings.defaultMemo)
         load()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
     }
@@ -150,6 +155,12 @@ final class Settings: ObservableObject {
     private func tick() {
         let s = stamp()
         if s?.0 != lastStamp?.0 || s?.1 != lastStamp?.1 { load() }
+        writeMemoIfMissing()
+    }
+
+    /// memo.md 不存在时按当前语言生成。切到英文后删掉它，就会得到英文模板。
+    private func writeMemoIfMissing() {
+        Settings.writeIfMissing(Settings.memoURL, r.language == .en ? Settings.defaultMemoEn : Settings.defaultMemo)
     }
 
     private func load() {
@@ -160,18 +171,20 @@ final class Settings: ObservableObject {
                 next = Resolved(try JSONDecoder().decode(ConfigFile.self, from: data))
                 error = nil
             } catch {
-                self.error = "config.json 解析失败，继续用上一版配置：\(Settings.describe(error))"
+                self.error = tr("config.json 解析失败，继续用上一版配置：", "Couldn't parse config.json, still using the last good version: ") + Settings.describe(error)
                 return
             }
         } else {
             error = nil
         }
+        Lang.current = next.language
         Kinds.names = next.kinds
         Marks.marks = next.marks.map(\.mark)
         if next != r {
             r = next
             onChange?()
         }
+        writeMemoIfMissing()
     }
 
     private static func describe(_ e: Error) -> String {
@@ -225,6 +238,7 @@ final class Settings: ObservableObject {
 
     static let defaultConfig = """
     {
+      "language": "zh",
       "font": { "family": "", "size": 13 },
       "theme": {
         "background": "#FEF8DB",
@@ -304,6 +318,63 @@ final class Settings: ObservableObject {
     - `^id` 和 `↩MM-DD` 由 App 维护：新行不用写 ID，已有的不要改。
     - 未完成的事项 App 每天自动挪到今天，不要手动挪。
     - 改之前先重读文件，只改相关的行。以前的周文件一般不要改；没让你改的话，也不要改本文件。
+
+    """
+
+    static let defaultMemoEn = """
+    # Memo rules
+
+    This is my work memo, mostly maintained by AI agents. A desktop app shows the week files in this folder live. The first part is my preferences, which I may change at any time. The "File format" section is what the app parses, so follow it exactly.
+
+    ## What to record
+
+    - Only record work that stands on its own: a finding, a feature, a bug.
+    - Don't add one-off questions, quick lookups, or small config tweaks as items. If one relates to an existing item, add it to that item's notes; otherwise skip it.
+    - Before adding an item, look for an existing one (including the backlog and earlier days). If it's the same work, update that item.
+    - When looking, also check notes lines starting with "Formerly: ". I may have renamed the item in the app. When you rename an item yourself, add a notes line "Formerly: old title".
+
+    ## Status
+
+    - When work starts, mark it `[~]` (in progress), whether I'm doing it or you are.
+    - When you need me to decide, review, log in, or provide data, mark it `[!]` (🙋 needs me), and make the first notes line say what I need to do. When I'm done and you continue, set it back to `[~]`.
+    - When done, mark `[x]`. If abandoned, mark `[-]`. Never delete items. Add a notes line with the result if there is one.
+
+    ## Kinds
+
+    None yet. After adding kinds to `kinds` in config.json, describe what each one means here. A kind goes before the title, like `fix: login fails`. Don't use kinds that aren't defined.
+
+    ## Marks
+
+    Marks are another layer of grouping, separate from status: `🔥` urgent, `🚩` key. They go after the kind, at the start of the title. I decide the marks. Don't add or change them unless I ask. Express progress only through status, not emoji.
+
+    ## Tags
+
+    Only use the tags listed here. Don't create new ones:
+
+    - `#work`
+    - `#personal`
+
+    ## File format
+
+    One file per ISO week. This week's file is `~/human-brain-memo/$(date +%G-W%V).md`.
+
+    ```markdown
+    ## Backlog
+    - [ ] Something not scheduled yet #work ^k3p
+
+    ## Wed 12-23
+    - [~] 🚩 Something in progress #work @claude ↩12-22 ^d4m
+        Notes are indented 4 spaces and can span several lines.
+    - [!] Something waiting on my call #work @codex ^e7q
+        Needs you: pick option A or B.
+    ```
+
+    - Section headers are `## Backlog` or `## Ddd MM-DD` (Mon to Sun). Add today's section if it's missing. Chinese headers (`## 待排`, `## 周三 12-23`) are also accepted.
+    - Status: `[ ]` not started, `[~]` in progress, `[!]` in progress and needs me (shown as 🙋), `[x]` done, `[-]` dropped.
+    - One short phrase per item. `@claude` / `@codex` etc. mark which AI added it. `#` followed by a digit is not a tag.
+    - The app maintains `^id` and `↩MM-DD`. New lines don't need an ID; don't change existing ones.
+    - The app moves unfinished items to today every day. Don't move them yourself.
+    - Reread the file before editing and only change the relevant lines. Usually leave earlier week files alone. Don't edit this file unless I ask.
 
     """
 }
