@@ -380,31 +380,48 @@ struct Chip: View {
     }
 }
 
-/// 「等你」：实心橙底白字。动画是背后一圈向外扩散、渐隐的光环，文字本身不闪，
-/// 避免看起来像被禁用。系统开了「减少动态效果」或 config 关掉 waitingPulse 时不动。
+/// 「等你」：一个举手 emoji，背后一圈向外扩散、渐隐的橙色光环。
+/// 悬停时向右展开一个叉号，点叉号表示你处理完了，交还给 AI（状态改为 AI 工作中）。
+/// 系统开了「减少动态效果」或 config 关掉 waitingPulse 时光环不动。
 struct WaitingChip: View {
     @EnvironmentObject var settings: Settings
     var animate: Bool
+    var onDismiss: () -> Void
     @State private var expanded = false
+    @State private var hovering = false
 
     var body: some View {
-        Text("等你")
-            .font(settings.font(10.5, .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
-            .background(Capsule().fill(StatusIcon.human))
-            .background {
-                if animate {
-                    Capsule()
-                        .stroke(StatusIcon.human, lineWidth: 2)
-                        .scaleEffect(expanded ? 1.45 : 1)
-                        .opacity(expanded ? 0 : 0.8)
+        HStack(spacing: 3) {
+            Text("🙋").font(settings.font(12))
+            if hovering {
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8 * settings.r.fontSize / 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 14, height: 14)
+                        .background(Circle().fill(StatusIcon.human))
+                        .contentShape(Circle())
                 }
+                .buttonStyle(.plain)
+                .help("处理完了，交还给 AI")
+                .transition(.move(edge: .leading).combined(with: .opacity))
             }
-            .fixedSize()
-            .onAppear { startPulse() }
-            .onChange(of: animate) { _, _ in startPulse() }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 1)
+        .background(Capsule().fill(StatusIcon.human.opacity(0.18)))
+        .background {
+            if animate && !hovering {
+                Capsule()
+                    .stroke(StatusIcon.human, lineWidth: 2)
+                    .scaleEffect(expanded ? 1.5 : 1)
+                    .opacity(expanded ? 0 : 0.8)
+            }
+        }
+        .fixedSize()
+        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
+        .onAppear { startPulse() }
+        .onChange(of: animate) { _, _ in startPulse() }
     }
 
     private func startPulse() {
@@ -504,8 +521,9 @@ struct ItemRow: View {
                 .onHover { inside in (inside ? NSCursor.iBeam : NSCursor.arrow).set() }
                 .onTapGesture { startEdit() }
             if item.status == .waiting {
-                WaitingChip(animate: settings.r.show.waitingPulse && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-                    .help("进行中 · 等待人介入，展开看「要你做」")
+                WaitingChip(animate: settings.r.show.waitingPulse && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                            onDismiss: { store.setStatus(item.id, .ai) })
+                    .help("等你介入，展开看「要你做」")
             }
             if dayLabel != nil, let k = item.kind { Chip(text: k) }
             if let dayLabel { Chip(text: dayLabel) }
