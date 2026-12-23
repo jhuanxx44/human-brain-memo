@@ -1,0 +1,597 @@
+import SwiftUI
+import AppKit
+import MemoCore
+
+enum Palette {
+    static let chip = Color.primary.opacity(0.07)
+}
+
+struct ContentView: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var settings: Settings
+    @AppStorage("mode") private var modeRaw = ViewMode.today.rawValue
+    @AppStorage("tagFilter") private var tagFilter = ""
+
+    private var mode: ViewMode {
+        let views = settings.r.views
+        if let m = ViewMode(rawValue: modeRaw), views.contains(m) { return m }
+        return views.first ?? .today
+    }
+
+    /// 筛选栏关掉时不再按标签筛选，避免看不见的筛选藏掉事项。
+    private var activeTag: String { settings.r.show.filterBar ? tagFilter : "" }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            toolbar
+            if settings.r.show.filterBar && (!allTags.isEmpty || !tagFilter.isEmpty) {
+                filterBar
+            }
+            Divider().opacity(0.5)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    switch mode {
+                    case .today: todayView
+                    case .week: weekView
+                    case .project: projectView
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+            }
+            if let err = store.lastError ?? settings.error {
+                Text(err).font(.caption).foregroundStyle(.red).padding(6)
+                    .onTapGesture { store.lastError = nil }
+            }
+        }
+        .background(settings.paper)
+        .frame(minWidth: 300, minHeight: 300)
+    }
+
+    // MARK: 顶栏
+
+    private var toolbar: some View {
+        HStack(spacing: 6) {
+            if settings.r.views.count > 1 {
+                Picker("", selection: Binding(get: { mode }, set: { modeRaw = $0.rawValue })) {
+                    ForEach(settings.r.views, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+
+            Spacer(minLength: 4)
+
+            if mode != .today {
+                Button { store.show(week: Week.shift(store.viewWeek, by: -1)) } label: { Image(systemName: "chevron.left") }
+                Text(String(store.viewWeek.split(separator: "-").last ?? ""))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(store.isCurrentWeek ? .primary : .secondary)
+                    .onTapGesture { store.show(week: store.currentWeek) }
+                    .help("点击回到本周")
+                Button { store.show(week: Week.shift(store.viewWeek, by: 1)) } label: { Image(systemName: "chevron.right") }
+            }
+            if store.canUndo {
+                Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }.help("撤销上一步")
+            }
+            Button { store.pinned.toggle() } label: {
+                Image(systemName: store.pinned ? "pin.fill" : "pin")
+            }
+            .help(store.pinned ? "取消置顶" : "置顶")
+            Button { NSWorkspace.shared.open(Store.dir) } label: { Image(systemName: "folder") }
+                .help("打开数据目录")
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .onChange(of: mode) { _, m in
+            if m == .today && !store.isCurrentWeek { store.show(week: store.currentWeek) }
+        }
+    }
+
+    // MARK: 标签筛选
+
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                FilterChip(label: "全部", selected: tagFilter.isEmpty) { tagFilter = "" }
+                ForEach(allTags, id: \.self) { t in
+                    FilterChip(label: "#\(t)", selected: tagFilter == t) {
+                        tagFilter = tagFilter == t ? "" : t
+                    }
+                }
+                if !tagFilter.isEmpty && !allTags.contains(tagFilter) {
+                    FilterChip(label: "#\(tagFilter)", selected: true) { tagFilter = "" }
+                }
+            }
+            .padding(.horizontal, 10)
+        }
+        .padding(.bottom, 6)
+    }
+
+    /// 本周出现过的标签，按出现次数排。
+    private var allTags: [String] {
+        var count: [String: Int] = [:]
+        var order: [String] = []
+        for s in store.doc.sections {
+            for it in s.items {
+                for t in it.tags {
+                    if count[t] == nil { order.append(t) }
+                    count[t, default: 0] += 1
+                }
+            }
+        }
+        return order.enumerated().sorted { a, b in
+            let (ca, cb) = (count[a.element]!, count[b.element]!)
+            return ca != cb ? ca > cb : a.offset < b.offset
+        }.map(\.element)
+    }
+
+    private func visible(_ items: [Item]) -> [Item] {
+        activeTag.isEmpty ? items : items.filter { $0.tags.contains(activeTag) }
+    }
+
+    // MARK: 视图
+
+    @ViewBuilder private var todayView: some View {
+        let todayKind = SectionKind.day(store.today)
+        SectionView(kind: todayKind, title: Week.header(for: store.today), subtitle: "今天",
+                    items: visible(section(todayKind)?.items ?? []), highlight: true, filterTag: activeTag)
+        SectionView(kind: .backlog, title: "待排", items: visible(section(.backlog)?.items ?? []),
+                    filterTag: activeTag)
+    }
+
+    @ViewBuilder private var weekView: some View {
+        SectionView(kind: .backlog, title: "待排", items: visible(section(.backlog)?.items ?? []), filterTag: activeTag)
+        ForEach(weekDays, id: \.self) { d in
+            let kind = SectionKind.day(d)
+            let isToday = d == store.today
+            let items = visible(section(kind)?.items ?? [])
+            // 筛选时不显示没有匹配事项的日子（今天除外）
+            if activeTag.isEmpty || isToday || !items.isEmpty {
+                SectionView(kind: kind, title: Week.header(for: d), subtitle: isToday ? "今天" : nil,
+                            items: items, highlight: isToday,
+                            startCollapsed: d < store.today && items.allSatisfy { !$0.status.isOpen },
+                            filterTag: activeTag)
+            }
+        }
+        if activeTag.isEmpty {
+            ForEach(store.doc.sections.filter { if case .other = $0.kind { return true }; return false }, id: \.header) { s in
+                SectionView(kind: s.kind, title: s.header, items: s.items, extra: s.extra)
+            }
+        }
+    }
+
+    @ViewBuilder private var projectView: some View {
+        let groups = projectGroups
+        if groups.isEmpty {
+            Text("本周还没有事项").foregroundStyle(.secondary).padding()
+        }
+        ForEach(groups, id: \.0) { name, rows in
+            ProjectGroupView(name: name, rows: rows, filterTag: activeTag)
+        }
+    }
+
+    // MARK: 数据
+
+    private func section(_ kind: SectionKind) -> MemoCore.Section? {
+        store.doc.sections.first { $0.kind == kind }
+    }
+
+    /// 已有内容的天 + 工作日（weekends 打开时是整周）+ 今天。
+    private var weekDays: [Date] {
+        let monday = store.doc.monday
+        var days = Set(store.doc.sections.compactMap(\.date))
+        for i in 0..<(settings.r.show.weekends ? 7 : 5) { days.insert(Week.day(i, from: monday)) }
+        if store.isCurrentWeek { days.insert(store.today) }
+        return days.sorted()
+    }
+
+    private var projectGroups: [(String, [(Item, String)])] {
+        var groups: [String: [(Item, String)]] = [:]
+        for s in store.doc.sections {
+            let label: String
+            switch s.kind {
+            case .backlog: label = "待排"
+            case .day(let d): label = Week.dayNames[Week.dayIndex(d)]
+            case .other(let h): label = h
+            }
+            // 按第一个标签分组；筛选了某个标签时，按它之外的第一个标签分组。
+            for it in visible(s.items) {
+                let key = it.tags.first { $0 != activeTag } ?? "未归类"
+                groups[key, default: []].append((it, label))
+            }
+        }
+        return groups.sorted { a, b in
+            if (a.key == "未归类") != (b.key == "未归类") { return b.key == "未归类" }
+            return a.key < b.key
+        }.map { ($0.key, $0.value) }
+    }
+}
+
+// MARK: - 节
+
+struct SectionView: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var settings: Settings
+    let kind: SectionKind
+    let title: String
+    var subtitle: String? = nil
+    let items: [Item]
+    var highlight = false
+    var extra: [String] = []
+    var filterTag = ""
+    @State private var collapsed: Bool
+
+    init(kind: SectionKind, title: String, subtitle: String? = nil, items: [Item], highlight: Bool = false,
+         startCollapsed: Bool = false, extra: [String] = [], filterTag: String = "") {
+        self.kind = kind
+        self.title = title
+        self.subtitle = subtitle
+        self.items = items
+        self.highlight = highlight
+        self.extra = extra
+        self.filterTag = filterTag
+        _collapsed = State(initialValue: startCollapsed)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+                    .foregroundStyle(.tertiary)
+                Text(title).font(settings.font(13, .semibold))
+                if let subtitle {
+                    Text(subtitle).font(settings.font(10, .medium)).foregroundStyle(settings.todayColor)
+                }
+                Spacer()
+                if settings.r.show.progress && !items.isEmpty {
+                    let done = items.filter { $0.status == .done }.count
+                    Text("\(done)/\(items.filter { $0.status != .dropped }.count)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { collapsed.toggle() }
+
+            if !collapsed {
+                ForEach(KindGroup.groups(items, kinds: settings.kindNames, headers: settings.r.show.kindHeaders), id: \.title) { g in
+                    if g.showHeader { KindHeader(title: g.title, kind: g.kind) }
+                    ForEach(g.items) { ItemRow(item: $0, hideTags: [filterTag]) }
+                }
+                ForEach(Array(extra.enumerated()), id: \.offset) { _, l in
+                    Text(l).font(settings.font(12)).foregroundStyle(.secondary).padding(.leading, 22)
+                }
+                AddRow(kind: kind, tag: filterTag)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8).fill(highlight ? settings.todayColor.opacity(0.10) : .clear))
+    }
+}
+
+struct ProjectGroupView: View {
+    @EnvironmentObject var settings: Settings
+    let name: String
+    let rows: [(Item, String)]
+    var filterTag = ""
+    @State private var collapsed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+                    .foregroundStyle(.tertiary)
+                Text(name == "未归类" ? name : "#\(name)").font(settings.font(13, .semibold))
+                Spacer()
+                if settings.r.show.progress {
+                    Text("\(rows.filter { $0.0.status == .done }.count)/\(rows.filter { $0.0.status != .dropped }.count)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { collapsed.toggle() }
+            if !collapsed {
+                ForEach(rows.sorted { settings.kindRank($0.0.kind) < settings.kindRank($1.0.kind) }, id: \.0.id) { item, day in
+                    ItemRow(item: item, dayLabel: day, hideTags: [name, filterTag])
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+    }
+}
+
+// MARK: - 行
+
+struct StatusIcon: View {
+    let status: Status
+    var body: some View {
+        switch status {
+        case .todo: Image(systemName: "circle").foregroundStyle(.secondary)
+        case .doing: Image(systemName: "circle.lefthalf.filled").foregroundStyle(.orange)
+        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .dropped: Image(systemName: "minus.circle").foregroundStyle(.tertiary)
+        }
+    }
+}
+
+struct Chip: View {
+    @EnvironmentObject var settings: Settings
+    let text: String
+    var color: Color = .secondary
+    var body: some View {
+        Text(text)
+            .font(settings.font(10.5))
+            .foregroundStyle(color)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(Palette.chip))
+            .fixedSize()
+    }
+}
+
+struct ItemRow: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var settings: Settings
+    let item: Item
+    var dayLabel: String? = nil
+    var hideTags: Set<String> = []
+
+    @State private var editing = false
+    @State private var draft = ""
+    @State private var expanded = false
+    @State private var noteDraft = ""
+    @FocusState private var titleFocus: Bool
+    @FocusState private var noteFocus: Bool
+
+    private var faded: Bool { item.status == .done || item.status == .dropped }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Button { store.setStatus(item.id, item.status.next) } label: {
+                    StatusIcon(status: item.status).font(settings.font(14))
+                }
+                .buttonStyle(.plain)
+                .help("\(item.status.label)，点击切换")
+
+                if editing {
+                    TextField("", text: $draft)
+                        .textFieldStyle(.plain)
+                        .font(settings.font(13))
+                        .focused($titleFocus)
+                        .onSubmit(commitTitle)
+                        .onExitCommand { editing = false }
+                        .onChange(of: titleFocus) { _, f in if !f { commitTitle() } }
+                } else {
+                    titleLine
+                        .contentShape(Rectangle())
+                        // 不用 onTapGesture(count: 2)：它会让单击等双击超时才触发。
+                        // 第一下立刻展开；双击的第二下撤回展开并进入编辑。
+                        .onTapGesture {
+                            if (NSApp.currentEvent?.clickCount ?? 1) >= 2 {
+                                expanded.toggle()
+                                startEdit()
+                            } else {
+                                toggleExpand()
+                            }
+                        }
+                }
+                Spacer(minLength: 0)
+                if !item.notes.isEmpty && !expanded {
+                    Image(systemName: "text.alignleft").font(.system(size: 9)).foregroundStyle(.tertiary)
+                }
+            }
+
+            if expanded {
+                TextField("详细说明（⌥↩ 换行，↩ 保存）", text: $noteDraft, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(settings.font(12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1...20)
+                    .focused($noteFocus)
+                    .onSubmit(commitNotes)
+                    .onChange(of: noteFocus) { _, f in if !f { commitNotes() } }
+                    .padding(.leading, 22)
+            }
+        }
+        .padding(.vertical, 1)
+        .contextMenu { menu }
+        .onChange(of: item.notes) { _, n in if !noteFocus { noteDraft = n.joined(separator: "\n") } }
+    }
+
+    private var titleLine: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(item.plainText.isEmpty ? item.text : item.plainText)
+                .font(settings.font(13))
+                .strikethrough(item.status == .dropped)
+                .foregroundStyle(faded ? .secondary : .primary)
+                .fixedSize(horizontal: false, vertical: true)
+            if dayLabel != nil, let k = item.kind { Chip(text: k, color: settings.kindColor(k)) }
+            if let dayLabel { Chip(text: dayLabel) }
+            if settings.r.show.tags {
+                ForEach(item.tags.filter { !hideTags.contains($0) }, id: \.self) { Chip(text: "#\($0)", color: settings.tagColor) }
+            }
+            if settings.r.show.agents {
+                ForEach(item.agents, id: \.self) { Chip(text: "@\($0)", color: settings.agentColor) }
+            }
+            if settings.r.show.carryOver, let c = item.carriedFrom, item.status.isOpen,
+               let d = Week.pastDate(mmdd: c, reference: store.today) {
+                let n = Week.daysBetween(d, store.today)
+                if n > 0 {
+                    Chip(text: "↩\(n)天", color: n >= 3 ? .red : .orange)
+                        .help("从 \(Week.header(for: d)) 顺延过来")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var menu: some View {
+        ForEach([Status.todo, .doing, .done, .dropped], id: \.self) { s in
+            Button { store.setStatus(item.id, s) } label: {
+                Label(s.label, systemImage: s == item.status ? "checkmark" : "")
+            }
+        }
+        if !settings.kindNames.isEmpty {
+            Menu("类别") {
+                ForEach(settings.kindNames, id: \.self) { k in
+                    Button { store.setKind(item.id, k) } label: {
+                        Label(k, systemImage: item.kind == k ? "checkmark" : "")
+                    }
+                }
+                Button("无") { store.setKind(item.id, nil) }
+            }
+        }
+        Divider()
+        Button("编辑标题", action: startEdit)
+        Button(expanded ? "收起说明" : "展开说明", action: toggleExpand)
+        Divider()
+        Button("移到今天") { store.move(item.id, to: .day(store.today)) }
+        Button("移到待排") { store.move(item.id, to: .backlog) }
+        Divider()
+        Button("复制 ID ^\(item.id)") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(item.id, forType: .string)
+        }
+        Button("删除", role: .destructive) { store.delete(item.id) }
+    }
+
+    private func startEdit() {
+        draft = item.kind.map { "\($0): \(item.text)" } ?? item.text
+        editing = true
+        DispatchQueue.main.async { titleFocus = true }
+    }
+
+    private func commitTitle() {
+        guard editing else { return }
+        editing = false
+        let original = item.kind.map { "\($0): \(item.text)" } ?? item.text
+        if draft != original { store.setText(item.id, draft) }
+    }
+
+    private func toggleExpand() {
+        if !expanded { noteDraft = item.notes.joined(separator: "\n") }
+        else { commitNotes() }
+        expanded.toggle()
+    }
+
+    private func commitNotes() {
+        let current = item.notes.joined(separator: "\n")
+        if noteDraft.trimmingCharacters(in: .whitespacesAndNewlines) != current.trimmingCharacters(in: .whitespacesAndNewlines) {
+            store.setNotes(item.id, noteDraft)
+        }
+    }
+}
+
+struct AddRow: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var settings: Settings
+    let kind: SectionKind
+    var tag = ""
+    @State private var adding = false
+    @State private var text = ""
+    @FocusState private var focus: Bool
+
+    private var placeholder: String {
+        let kinds = settings.kindNames.map { "\($0):" }.joined(separator: " / ")
+        return kinds.isEmpty ? "新事项，可写 #标签，↩ 添加" : "\(kinds) 开头，可写 #标签，↩ 添加"
+    }
+
+    var body: some View {
+        if adding {
+            HStack(spacing: 7) {
+                Image(systemName: "circle").font(settings.font(14)).foregroundStyle(.quaternary)
+                TextField(placeholder, text: $text)
+                    .textFieldStyle(.plain)
+                    .font(settings.font(13))
+                    .focused($focus)
+                    .onSubmit {
+                        store.add(tagged(text), to: kind)
+                        text = ""
+                        DispatchQueue.main.async { focus = true }
+                    }
+                    .onExitCommand { adding = false; text = "" }
+                    .onChange(of: focus) { _, f in
+                        if !f {
+                            if !text.trimmingCharacters(in: .whitespaces).isEmpty { store.add(tagged(text), to: kind) }
+                            text = ""
+                            adding = false
+                        }
+                    }
+            }
+            .onAppear { DispatchQueue.main.async { focus = true } }
+        } else {
+            Button { adding = true } label: {
+                Label("添加", systemImage: "plus").font(settings.font(11.5)).foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 1)
+        }
+    }
+
+    private func tagged(_ t: String) -> String {
+        guard !tag.isEmpty, !Item(text: t).tags.contains(tag) else { return t }
+        return t.trimmingCharacters(in: .whitespaces) + " #\(tag)"
+    }
+}
+
+struct FilterChip: View {
+    @EnvironmentObject var settings: Settings
+    let label: String
+    let selected: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(label)
+                .font(settings.font(11))
+                .foregroundStyle(selected ? Color.white : settings.tagColor)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(selected ? settings.tagColor : Palette.chip))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 类别分组
+
+struct KindGroup {
+    let title: String
+    let kind: String?
+    let items: [Item]
+    let showHeader: Bool
+
+    /// 按 config 里 kinds 的顺序分组，没写类别的放最后。
+    static func groups(_ items: [Item], kinds: [String], headers: Bool) -> [KindGroup] {
+        var out: [KindGroup] = []
+        for k in kinds {
+            let g = items.filter { $0.kind == k }
+            if !g.isEmpty { out.append(KindGroup(title: k, kind: k, items: g, showHeader: headers)) }
+        }
+        let rest = items.filter { $0.kind == nil || !kinds.contains($0.kind!) }
+        if !rest.isEmpty {
+            out.append(KindGroup(title: "未分类", kind: nil, items: rest, showHeader: headers && !out.isEmpty))
+        }
+        return out
+    }
+}
+
+struct KindHeader: View {
+    @EnvironmentObject var settings: Settings
+    let title: String
+    let kind: String?
+    var body: some View {
+        Text(title)
+            .font(settings.font(10.5, .semibold, mono: true))
+            .foregroundStyle(settings.kindColor(kind))
+            .padding(.top, 3)
+            .padding(.leading, 2)
+    }
+}

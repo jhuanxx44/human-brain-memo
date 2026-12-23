@@ -1,0 +1,110 @@
+import AppKit
+import SwiftUI
+import Combine
+import ServiceManagement
+import MemoCore
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    // settings 必须先于 store 初始化：解析周文件要先知道有哪些类别。
+    let settings = Settings()
+    let store = Store()
+    var window: NSWindow!
+    var statusItem: NSStatusItem!
+    var bag = Set<AnyCancellable>()
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 640),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        window.title = "Memo"
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.backgroundColor = settings.nsPaper
+        window.contentView = NSHostingView(rootView: ContentView().environmentObject(store).environmentObject(settings))
+        settings.onChange = { [weak self] in
+            guard let self else { return }
+            self.store.reload()
+            self.window.backgroundColor = self.settings.nsPaper
+        }
+        if !window.setFrameUsingName("MemoMain") { window.center() }
+        window.setFrameAutosaveName("MemoMain")
+        window.delegate = self
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let b = statusItem.button {
+            b.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "备忘录")
+            b.imagePosition = .imageLeading
+            b.target = self
+            b.action = #selector(statusClicked)
+            b.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+
+        store.$pinned.sink { [weak self] p in self?.applyPin(p) }.store(in: &bag)
+        store.$doc.combineLatest(store.$today).sink { [weak self] doc, today in
+            self?.updateBadge(doc: doc, today: today)
+        }.store(in: &bag)
+
+        showWindow()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow()
+        return true
+    }
+
+    private func applyPin(_ p: Bool) {
+        window.level = p ? .floating : .normal
+        window.collectionBehavior = p ? [.canJoinAllSpaces, .fullScreenAuxiliary] : []
+    }
+
+    /// 菜单栏显示今天未完成的数量。
+    private func updateBadge(doc: WeekDoc, today: Date) {
+        guard doc.weekId == Week.id(for: today) else { return }
+        let open = doc.sections.first { $0.kind == .day(today) }?.items.filter { $0.status.isOpen }.count ?? 0
+        statusItem.button?.title = open > 0 ? " \(open)" : ""
+    }
+
+    func showWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc func statusClicked() {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            let m = NSMenu()
+            m.addItem(withTitle: "打开数据目录", action: #selector(openFolder), keyEquivalent: "").target = self
+            m.addItem(withTitle: "编辑 config.json", action: #selector(openConfig), keyEquivalent: "").target = self
+            m.addItem(withTitle: "编辑 memo.md", action: #selector(openMemo), keyEquivalent: "").target = self
+            let login = m.addItem(withTitle: "开机启动", action: #selector(toggleLogin), keyEquivalent: "")
+            login.target = self
+            login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+            m.addItem(.separator())
+            m.addItem(withTitle: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            statusItem.menu = m
+            statusItem.button?.performClick(nil)
+            statusItem.menu = nil
+            return
+        }
+        if window.isVisible && window.isKeyWindow { window.orderOut(nil) } else { showWindow() }
+    }
+
+    @objc func openFolder() { NSWorkspace.shared.open(Store.dir) }
+    @objc func openConfig() { NSWorkspace.shared.open(Settings.url) }
+    @objc func openMemo() { NSWorkspace.shared.open(Settings.memoURL) }
+
+    @objc func toggleLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+            else { try SMAppService.mainApp.register() }
+        } catch {
+            store.lastError = "开机启动设置失败：\(error.localizedDescription)"
+        }
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()
