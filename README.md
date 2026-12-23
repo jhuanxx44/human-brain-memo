@@ -2,6 +2,8 @@
 
 一个给人和 AI 共同维护的 macOS 桌面备忘录。
 
+<img src="docs/screenshot.png" alt="Human Brain Memo 截图" width="480">
+
 AI 时代的工作很碎：同时开着十几个 Claude Code / Codex 会话，每个都在推进一件事，人脑记不住哪些做完了、哪些卡着、哪些等自己拍板。这个备忘录让 AI 在干活时顺手记下来，你只需要看。
 
 - **数据是纯 Markdown**：一周一个文件，放在 `~/human-brain-memo/`。任何能写文件的 AI 都能维护，不需要 API、插件或额外权限。
