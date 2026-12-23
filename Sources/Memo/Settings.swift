@@ -299,7 +299,7 @@ final class Settings: ObservableObject {
 
     ## 文件格式
 
-    一周一个文件，本周是 `~/human-brain-memo/$(date +%G-W%V).md`。
+    一周一个文件，放在 `weeks/` 里，本周是 `~/human-brain-memo/weeks/$(date +%G-W%V).md`。顶层只有本文件和 config.json，不要在顶层建周文件。
 
     ```markdown
     ## 待排
@@ -356,7 +356,7 @@ final class Settings: ObservableObject {
 
     ## File format
 
-    One file per ISO week. This week's file is `~/human-brain-memo/$(date +%G-W%V).md`.
+    One file per ISO week, in `weeks/`. This week's file is `~/human-brain-memo/weeks/$(date +%G-W%V).md`. The top level holds only this file and config.json; don't create week files there.
 
     ```markdown
     ## Backlog

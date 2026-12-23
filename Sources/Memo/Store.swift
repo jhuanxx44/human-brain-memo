@@ -1,12 +1,14 @@
 import Foundation
 import MemoCore
 
-/// 数据全在 ~/human-brain-memo/*.md。每次修改都先从磁盘重读、改完立刻写回，这样不会覆盖 AI 刚写进去的内容。
+/// 周文件在 ~/human-brain-memo/weeks/*.md，顶层只放 memo.md 和 config.json。每次修改都先从磁盘重读、改完立刻写回，这样不会覆盖 AI 刚写进去的内容。
 final class Store: ObservableObject {
     static let dir: URL = {
         if let p = ProcessInfo.processInfo.environment["MEMO_DIR"] { return URL(fileURLWithPath: p) }
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("human-brain-memo")
     }()
+    static var weeksDir: URL { dir.appendingPathComponent("weeks") }
+    static let weekFileRe = #"^\d{4}-W\d{2}\.md$"#
 
     @Published private(set) var doc: WeekDoc
     @Published private(set) var today: Date = Week.startOfDay(Date())
@@ -28,13 +30,39 @@ final class Store: ObservableObject {
         let w = Week.id(for: Date())
         viewWeek = w
         doc = WeekDoc(weekId: w)
-        try? FileManager.default.createDirectory(at: Store.dir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: Store.weeksDir, withIntermediateDirectories: true)
+        migrateLegacy()
         rollover()
         reload()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
     }
 
-    func url(_ week: String) -> URL { Store.dir.appendingPathComponent("\(week).md") }
+    func url(_ week: String) -> URL { Store.weeksDir.appendingPathComponent("\(week).md") }
+
+    /// 旧版把周文件放在顶层。发现顶层的周文件就挪进 weeks/：目标不存在直接挪，
+    /// 内容相同就删掉顶层的重复件，内容不同不自动合并，提示用户处理。
+    /// 每秒都查一次，因为还没读到新规则的 AI 会话可能仍往顶层写。
+    private func migrateLegacy() {
+        let fm = FileManager.default
+        let names = ((try? fm.contentsOfDirectory(atPath: Store.dir.path)) ?? [])
+            .filter { $0.range(of: Store.weekFileRe, options: .regularExpression) != nil }
+        var conflicts: [String] = []
+        for n in names {
+            let src = Store.dir.appendingPathComponent(n)
+            let dst = Store.weeksDir.appendingPathComponent(n)
+            if !fm.fileExists(atPath: dst.path) {
+                try? fm.moveItem(at: src, to: dst)
+            } else if let a = try? Data(contentsOf: src), let b = try? Data(contentsOf: dst), a == b {
+                try? fm.removeItem(at: src)
+            } else {
+                conflicts.append(n)
+            }
+        }
+        if !conflicts.isEmpty {
+            lastError = tr("顶层的 \(conflicts.joined(separator: "、")) 和 weeks/ 里的同名文件内容不同，没有自动合并，请手动处理",
+                           "\(conflicts.joined(separator: ", ")) at the top level differs from the copy in weeks/. Not merged automatically, please resolve it by hand")
+        }
+    }
 
     // MARK: 读
 
@@ -60,6 +88,7 @@ final class Store: ObservableObject {
     }
 
     private func tick() {
+        migrateLegacy()
         let now = Week.startOfDay(Date())
         if now != today {
             let wasCurrent = isCurrentWeek
@@ -124,9 +153,9 @@ final class Store: ObservableObject {
     func rollover() {
         let cw = currentWeek
         var (cur, _) = readDoc(cw)
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: Store.dir.path)) ?? []
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: Store.weeksDir.path)) ?? []
         let prevWeeks = files
-            .filter { $0.range(of: #"^\d{4}-W\d{2}\.md$"#, options: .regularExpression) != nil }
+            .filter { $0.range(of: Store.weekFileRe, options: .regularExpression) != nil }
             .map { String($0.dropLast(3)) }
             .filter { $0 < cw }
             .sorted()

@@ -8,7 +8,7 @@ A macOS desk memo that you and your AI agents maintain together.
 
 Work in the AI era is fragmented. You have a dozen Claude Code or Codex sessions open, each pushing one thing forward, and your brain can't keep track of what's done, what's stuck, and what's waiting on you. This memo has the agents note it down as they work, so you only have to look.
 
-- **Plain Markdown data**: one file per week in `~/human-brain-memo/`. Any AI that can write files can maintain it. No API, plugin, or extra permissions.
+- **Plain Markdown data**: one file per week in `~/human-brain-memo/weeks/`. The top level holds only `memo.md` and `config.json`. Any AI that can write files can maintain it. No API, plugin, or extra permissions.
 - **Small desktop window**: can stay on top. The menu bar shows how many items are open today. When a file changes, the window refreshes within a second.
 - **Organized by day**: a backlog plus Monday to Sunday. Unfinished items move to today automatically each day, with how long they've been carried over.
 - **Command center**: just four statuses, not started / in progress / done / dropped. When an agent is stuck waiting on you it raises a hand 🙋, and the menu bar shows how many items need you.
@@ -26,7 +26,7 @@ cd human-brain-memo
 open ~/Applications/Memo.app
 ```
 
-For English, set `"language": "en"` in `~/human-brain-memo/config.json`, then delete `memo.md` there so the app regenerates it in English. The app creates both files on first launch. Right-click the menu bar icon to open them or to turn on launch at login.
+For English, set `"language": "en"` in `~/human-brain-memo/config.json`, then delete `memo.md` there so the app regenerates it in English. The app creates both files on first launch. Right-click the menu bar icon to open them or to turn on launch at login. Week files left at the top level by older versions are moved into `weeks/` automatically.
 
 ## Let your AI maintain it
 
