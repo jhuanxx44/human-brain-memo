@@ -3,32 +3,57 @@ import Foundation
 public enum Status: Character, CaseIterable, Sendable {
     case todo = " "
     case doing = "~"
+    /// AI 正在做，人不用管。
+    case ai = ">"
+    /// 卡在人这里：等决定、审阅、登录、给数据。
+    case waiting = "!"
     case done = "x"
     case dropped = "-"
 
+    /// 点击状态图标时的下一个状态。AI 的两个状态点一下就是完成，其余用右键菜单选。
     public var next: Status {
         switch self {
         case .todo: return .doing
-        case .doing: return .done
+        case .doing, .ai, .waiting: return .done
         case .done, .dropped: return .todo
         }
     }
 
-    public var isOpen: Bool { self == .todo || self == .doing }
+    public var isOpen: Bool {
+        switch self {
+        case .todo, .doing, .ai, .waiting: return true
+        case .done, .dropped: return false
+        }
+    }
 
-    public var label: String {
+    /// 一级状态。三种进行中共用一个一级状态，只在「谁来做下一步」上不同。
+    public var phase: String {
         switch self {
         case .todo: return "未开始"
-        case .doing: return "进行中"
+        case .doing, .ai, .waiting: return "进行中"
         case .done: return "已完成"
         case .dropped: return "放弃"
         }
     }
 
+    /// 二级状态，只有进行中才有。
+    public var owner: String? {
+        switch self {
+        case .doing: return "我在做"
+        case .ai: return "AI 工作中"
+        case .waiting: return "等待人介入"
+        default: return nil
+        }
+    }
+
+    public var label: String { owner.map { "\(phase) · \($0)" } ?? phase }
+
     static func from(_ c: Character) -> Status? {
         switch c {
         case " ": return .todo
         case "~", "/": return .doing
+        case ">": return .ai
+        case "!": return .waiting
         case "x", "X": return .done
         case "-": return .dropped
         default: return nil
@@ -37,6 +62,12 @@ public enum Status: Character, CaseIterable, Sendable {
 }
 
 /// 事项类别，写在标题前：`- [ ] fix: ...`。可用的类别由 config.json 定义。
+/// 标记：另一层用户自定义的任务分类，和状态无关。写在标题开头或用空格隔开：`- [ ] fix: 🚩 标题`。
+/// 由 config.json 的 marks 定义，数组顺序就是显示顺序。只在主线程修改。
+public enum Marks {
+    nonisolated(unsafe) public static var marks: [String] = ["🔥", "🚩"]
+}
+
 public enum Kinds {
     /// 解析时认哪些前缀，顺序即显示顺序。只在主线程修改。
     nonisolated(unsafe) public static var names: [String] = ["insight", "feature", "fix"]
@@ -75,6 +106,70 @@ public struct Item: Identifiable, Equatable, Sendable {
             }
         }
         return (nil, t)
+    }
+
+    /// 标记在 config 里的下标，没有标记时为 nil。一条里有多个标记时取排在最前的。
+    public var markIndex: Int? {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        let words = Set(t.split(separator: " ").map(String.init))
+        for (i, m) in Marks.marks.enumerated() where !m.isEmpty {
+            if t.hasPrefix(m) || words.contains(m) { return i }
+        }
+        return nil
+    }
+
+    public var mark: String? { markIndex.map { Marks.marks[$0] } }
+
+    /// 去掉所有标记，再把 mark（不为 nil 时）放到标题开头。
+    public func textWithMark(_ mark: String?) -> String {
+        var t = text.trimmingCharacters(in: .whitespaces)
+        var stripped = true
+        while stripped {
+            stripped = false
+            for m in Marks.marks where !m.isEmpty && t.hasPrefix(m) {
+                t = String(t.dropFirst(m.count)).trimmingCharacters(in: .whitespaces)
+                stripped = true
+            }
+        }
+        t = t.split(separator: " ").filter { !Marks.marks.contains(String($0)) }.joined(separator: " ")
+        guard let mark, !mark.isEmpty else { return t }
+        return t.isEmpty ? mark : "\(mark) \(t)"
+    }
+
+    /// 说明行里记录旧标题的前缀。
+    public static let formerNamePrefix = "曾用名："
+
+    /// 去掉标记、#标签、@AI 之后的名字，用来判断是不是改了名。
+    public var coreName: String { Item(text: textWithMark(nil)).plainText }
+
+    public static func isFormerName(_ line: String) -> Bool {
+        line.trimmingCharacters(in: .whitespaces).hasPrefix(formerNamePrefix)
+    }
+
+    /// 窗口里显示和编辑的说明：不含「曾用名」行，那些只留在文件里给 AI 看。
+    public var visibleNotes: [String] { notes.filter { !Item.isFormerName($0) } }
+
+    /// 用窗口里编辑后的说明替换可见部分，保留「曾用名」行。
+    public mutating func setVisibleNotes(_ lines: [String]) {
+        notes = lines + notes.filter(Item.isFormerName)
+    }
+
+    public var formerNames: [String] {
+        notes.compactMap { n in
+            let t = n.trimmingCharacters(in: .whitespaces)
+            return t.hasPrefix(Item.formerNamePrefix) ? String(t.dropFirst(Item.formerNamePrefix.count)) : nil
+        }
+    }
+
+    /// 改标题（可以带类别前缀）。名字本身变了时，把旧名记进说明行，
+    /// 这样 AI 之后按旧名找也能找到这一条。只改标签、标记、类别不算改名。
+    public mutating func rename(to newText: String) {
+        let old = coreName
+        let (k, rest) = Item.splitKind(newText)
+        text = rest
+        kind = k
+        guard !old.isEmpty, coreName != old, !formerNames.contains(old) else { return }
+        notes.append(Item.formerNamePrefix + old)
     }
 
     public var tags: [String] { Item.tokens(in: text, prefix: "#") }

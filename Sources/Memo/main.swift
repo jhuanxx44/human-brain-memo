@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var window: NSWindow!
     var statusItem: NSStatusItem!
     var bag = Set<AnyCancellable>()
+    var clickMonitor: Any?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -18,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 640),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "Memo"
+        window.title = "Human Brain Memo"
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.backgroundColor = settings.nsPaper
@@ -39,6 +40,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             b.target = self
             b.action = #selector(statusClicked)
             b.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+
+        // 点窗口里输入框以外的地方时结束编辑。SwiftUI 在 macOS 上不会自己让输入框失去焦点，
+        // 这里在点击分发前清掉焦点，输入框的 onChange(focus) 会把内容保存下来。
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            guard let self, event.window === self.window,
+                  let content = self.window.contentView,
+                  self.window.firstResponder is NSTextView else { return event }
+            let p = content.convert(event.locationInWindow, from: nil)
+            var v = content.hitTest(p)
+            while let cur = v {
+                if cur is NSTextView || cur is NSTextField { return event }
+                v = cur.superview
+            }
+            self.window.makeFirstResponder(nil)
+            return event
         }
 
         store.$pinned.sink { [weak self] p in self?.applyPin(p) }.store(in: &bag)
@@ -63,7 +80,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func updateBadge(doc: WeekDoc, today: Date) {
         guard doc.weekId == Week.id(for: today) else { return }
         let open = doc.sections.first { $0.kind == .day(today) }?.items.filter { $0.status.isOpen }.count ?? 0
-        statusItem.button?.title = open > 0 ? " \(open)" : ""
+        let waiting = doc.sections.flatMap(\.items).filter { $0.status == .waiting }.count
+        var title = open > 0 ? " \(open)" : ""
+        if waiting > 0 { title += " · 待你 \(waiting)" }
+        statusItem.button?.title = title
+        statusItem.button?.toolTip = waiting > 0 ? "今天未完成 \(open) 条，\(waiting) 条等你介入" : "今天未完成 \(open) 条"
     }
 
     func showWindow() {

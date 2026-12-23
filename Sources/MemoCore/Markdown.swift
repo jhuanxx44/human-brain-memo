@@ -72,7 +72,7 @@ public enum Week {
 
 // MARK: - 解析
 
-private let itemRe = try! NSRegularExpression(pattern: #"^[-*+]\s*\[([ ~xX/\-])\]\s?(.*)$"#)
+private let itemRe = try! NSRegularExpression(pattern: #"^[-*+]\s*\[([ ~xX/\->!])\]\s?(.*)$"#)
 private let idRe = try! NSRegularExpression(pattern: #"\s*\^([A-Za-z0-9_-]+)\s*$"#)
 private let carryRe = try! NSRegularExpression(pattern: #"\s*↩\s?(\d{1,2}-\d{1,2})"#)
 private let mmddRe = try! NSRegularExpression(pattern: #"(\d{1,2})-(\d{1,2})"#)

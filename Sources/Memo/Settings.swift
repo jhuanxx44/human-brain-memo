@@ -26,6 +26,7 @@ struct ConfigFile: Codable {
         var agent: String?
     }
     struct KindConf: Codable { var name: String; var color: String? }
+    struct MarkConf: Codable { var mark: String; var label: String? }
     struct ShowConf: Codable {
         var filterBar: Bool?
         var kindHeaders: Bool?
@@ -39,6 +40,7 @@ struct ConfigFile: Codable {
     var font: FontConf?
     var theme: ThemeConf?
     var kinds: [KindConf]?
+    var marks: [MarkConf]?
     var views: [String]?
     var show: ShowConf?
 }
@@ -46,6 +48,11 @@ struct ConfigFile: Codable {
 struct KindStyle: Equatable {
     var name: String
     var color: String
+}
+
+struct MarkStyle: Equatable {
+    var mark: String
+    var label: String
 }
 
 struct ShowOptions: Equatable {
@@ -72,6 +79,10 @@ struct Resolved: Equatable {
         KindStyle(name: "feature", color: "#5856D6"),
         KindStyle(name: "fix", color: "#FF3B30"),
     ]
+    var marks = [
+        MarkStyle(mark: "🔥", label: "紧急"),
+        MarkStyle(mark: "🚩", label: "重点"),
+    ]
     var views: [ViewMode] = ViewMode.allCases
     var show = ShowOptions()
 
@@ -94,6 +105,14 @@ struct Resolved: Equatable {
                 return KindStyle(name: n, color: k.color ?? "#8E8E93")
             }
         }
+        if let ps = c.marks {
+            var seen = Set<String>()
+            marks = ps.compactMap { p in
+                let m = p.mark.trimmingCharacters(in: .whitespaces)
+                guard !m.isEmpty, !m.contains(" "), !m.hasPrefix("#"), !m.hasPrefix("@"), seen.insert(m).inserted else { return nil }
+                return MarkStyle(mark: m, label: p.label ?? "")
+            }
+        }
         if let vs = c.views {
             let parsed = vs.compactMap { ViewMode(rawValue: $0.lowercased()) }
             if !parsed.isEmpty { views = parsed }
@@ -110,7 +129,7 @@ struct Resolved: Equatable {
     }
 }
 
-/// 读 ~/memo/config.json，文件改了 1 秒内生效。JSON 写错时保留上一次的配置并显示错误。
+/// 读数据目录里的 config.json，文件改了 1 秒内生效。JSON 写错时保留上一次的配置并显示错误。
 final class Settings: ObservableObject {
     static var url: URL { Store.dir.appendingPathComponent("config.json") }
     static var memoURL: URL { Store.dir.appendingPathComponent("memo.md") }
@@ -161,6 +180,7 @@ final class Settings: ObservableObject {
             error = nil
         }
         Kinds.names = next.kinds.map(\.name)
+        Marks.marks = next.marks.map(\.mark)
         if next != r {
             r = next
             onChange?()
@@ -244,6 +264,10 @@ final class Settings: ObservableObject {
         { "name": "feature", "color": "#5856D6" },
         { "name": "fix", "color": "#FF3B30" }
       ],
+      "marks": [
+        { "mark": "🔥", "label": "紧急" },
+        { "mark": "🚩", "label": "重点" }
+      ],
       "views": ["today", "week", "project"],
       "show": {
         "filterBar": true,
@@ -268,11 +292,22 @@ final class Settings: ObservableObject {
     - 只记能独立成立的工作：一个调查结论、一个功能、一个 bug。
     - 一次性的问答、查个数、配置小改不单独成条。和某个已有事项相关就写进它的说明行，无关就不记。
     - 新增前先找已有事项（包括待排和前几天），是同一件事就更新那条。
-    - 开始做标 `[~]`，做完标 `[x]`，不做了标 `[-]`，不删事项。有结论就在说明行追加一句。
+    - 找已有事项时也对照说明行里的「曾用名：」，我可能在窗口里改过标题。你自己改标题时，也在说明行追加一行「曾用名：旧标题」。
+
+    ## 状态
+
+    - AI 开始做某件事时标 `[>]`。
+    - 需要我决定、审阅、登录、给数据时标 `[!]`，并在说明行第一句写清要我做什么。我处理完、你接着做时改回 `[>]`。
+    - `[~]` 是我自己在做的事。
+    - 做完标 `[x]`，不做了标 `[-]`，不删事项。有结论就在说明行追加一句。
 
     ## 类别
 
     每条写一个，放在标题最前：`insight:` 调查、分析；`feature:` 开发新功能；`fix:` 修 bug。
+
+    ## 标记
+
+    标记是另一层分类，和状态无关：`🔥` 紧急，`🚩` 重点。写在类别后面、标题开头。标记由我定，没让你加就不要加，也不要改。任务进展只用状态表达，不要用 emoji。
 
     ## 标签
 
@@ -283,19 +318,21 @@ final class Settings: ObservableObject {
 
     ## 文件格式
 
-    一周一个文件，本周是 `~/memo/$(date +%G-W%V).md`。
+    一周一个文件，本周是 `~/human-brain-memo/$(date +%G-W%V).md`。
 
     ```markdown
     ## 待排
     - [ ] insight: 还没排到哪天的调查 #工作 ^k3p
 
     ## 周三 12-23
-    - [~] feature: 正在做的功能 #工作 @claude ↩12-22 ^d4m
+    - [>] feature: 🚩 AI 正在做的功能 #工作 @claude ↩12-22 ^d4m
         说明行缩进 4 个空格，可以多行。
+    - [!] fix: 等我拍板的 bug #工作 @codex ^e7q
+        要你做：选方案 A 还是 B。
     ```
 
     - 节标题是 `## 待排` 或 `## 周X MM-DD`，今天的节没有就加。
-    - 状态：`[ ]` 未开始，`[~]` 进行中，`[x]` 已完成，`[-]` 放弃。
+    - 状态：`[ ]` 未开始，`[~]` 进行中，`[>]` AI 工作中，`[!]` 等待人介入，`[x]` 已完成，`[-]` 放弃。
     - 一个事项一行短语。`@claude` / `@codex` 等标明哪个 AI 加的。`#` 后紧跟数字不算标签。
     - `^id` 和 `↩MM-DD` 由 App 维护：新行不用写 ID，已有的不要改。
     - 未完成的事项 App 每天自动挪到今天，不要手动挪。

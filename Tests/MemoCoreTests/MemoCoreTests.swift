@@ -94,6 +94,48 @@ final class MemoCoreTests: XCTestCase {
         XCTAssertTrue(doc.serialize().contains("- [~] feature: 做个功能"))
     }
 
+    func testAgentStatuses() {
+        var cur = WeekDoc.parse("## 周一\n- [>] feature: AI 在写 ^a01\n- [!] fix: 等我拍板 ^a02\n- [x] 做完了 ^a03\n", weekId: "2026-W52")
+        XCTAssertEqual(cur.sections[0].items.map(\.status), [.ai, .waiting, .done])
+        XCTAssertTrue(cur.serialize().contains("- [>] feature: AI 在写 ^a01"))
+        XCTAssertTrue(cur.serialize().contains("- [!] fix: 等我拍板 ^a02"))
+        var prev: [WeekDoc] = []
+        let wed = Week.day(2, from: cur.monday)
+        Rollover.run(current: &cur, previous: &prev, today: wed)
+        XCTAssertEqual(cur.sections[cur.sectionIndex(.day(wed))!].items.map(\.id), ["a01", "a02"])
+        XCTAssertEqual(Status.waiting.next, .done)
+    }
+
+    func testMarks() {
+        let saved = Marks.marks
+        defer { Marks.marks = saved }
+        Marks.marks = ["🔥", "🚩", "P2"]
+        XCTAssertEqual(Item(text: "fix: 🚩 修登录 #web").markIndex, 1)
+        XCTAssertEqual(Item(text: "🚩修登录").markIndex, 1)
+        XCTAssertEqual(Item(text: "修登录 🚩 🔥").markIndex, 0)
+        XCTAssertEqual(Item(text: "升级 P2 接口").markIndex, 2)
+        XCTAssertNil(Item(text: "升级 P23 接口").markIndex)
+        XCTAssertNil(Item(text: "普通事项").markIndex)
+        let it = Item(text: "🚩 修登录 🔥 #web")
+        XCTAssertEqual(it.textWithMark("🔥"), "🔥 修登录 #web")
+        XCTAssertEqual(it.textWithMark(nil), "修登录 #web")
+    }
+
+    func testRenameKeepsFormerName() {
+        var it = Item(text: "feature: 🚩 登录页重构 #web @claude", notes: ["要你做：看效果"])
+        it.rename(to: "fix: 🚩 登录页重构 #web #ui @claude")
+        XCTAssertEqual(it.kind, "fix")
+        XCTAssertEqual(it.notes, ["要你做：看效果"], "只改类别和标签不算改名")
+        it.rename(to: "fix: 🚩 登录页改版 #web @claude")
+        XCTAssertEqual(it.notes, ["要你做：看效果", "曾用名：登录页重构"])
+        it.rename(to: "fix: 登录页重构 #web")
+        it.rename(to: "fix: 登录页改版 #web")
+        XCTAssertEqual(it.formerNames, ["登录页重构", "登录页改版"], "同一个旧名只记一次")
+        XCTAssertEqual(it.visibleNotes, ["要你做：看效果"])
+        it.setVisibleNotes(["已经看过了"])
+        XCTAssertEqual(it.notes, ["已经看过了", "曾用名：登录页重构", "曾用名：登录页改版"], "窗口里改说明不会丢曾用名")
+    }
+
     func testWeekIds() {
         XCTAssertEqual(Week.shift("2026-W52", by: 1), "2026-W53")
         XCTAssertEqual(Week.shift("2026-W53", by: 1), "2027-W01")

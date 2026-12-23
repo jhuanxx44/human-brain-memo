@@ -1,11 +1,11 @@
 import Foundation
 import MemoCore
 
-/// 数据全在 ~/memo/*.md。每次修改都先从磁盘重读、改完立刻写回，这样不会覆盖 AI 刚写进去的内容。
+/// 数据全在 ~/human-brain-memo/*.md。每次修改都先从磁盘重读、改完立刻写回，这样不会覆盖 AI 刚写进去的内容。
 final class Store: ObservableObject {
     static let dir: URL = {
         if let p = ProcessInfo.processInfo.environment["MEMO_DIR"] { return URL(fileURLWithPath: p) }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("memo")
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("human-brain-memo")
     }()
 
     @Published private(set) var doc: WeekDoc
@@ -144,19 +144,23 @@ final class Store: ObservableObject {
     func setText(_ id: String, _ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        let (k, rest) = Item.splitKind(t.replacingOccurrences(of: "\n", with: " "))
-        mutate { $0.update(id) { $0.text = rest; $0.kind = k } }
+        let line = t.replacingOccurrences(of: "\n", with: " ")
+        mutate { $0.update(id) { $0.rename(to: line) } }
     }
 
     func setNotes(_ id: String, _ notes: String) {
         let lines = notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : notes.components(separatedBy: "\n")
-        mutate { $0.update(id) { $0.notes = lines } }
+        mutate { $0.update(id) { $0.setVisibleNotes(lines) } }
     }
 
     func add(_ text: String, to kind: SectionKind) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         mutate { $0.insert(Item(text: t), into: kind) }
+    }
+
+    func setMark(_ id: String, _ mark: String?) {
+        mutate { $0.update(id) { $0.text = $0.textWithMark(mark) } }
     }
 
     func setKind(_ id: String, _ k: String?) { mutate { $0.update(id) { $0.kind = k } } }

@@ -4,10 +4,11 @@
 
 AI 时代的工作很碎：同时开着十几个 Claude Code / Codex 会话，每个都在推进一件事，人脑记不住哪些做完了、哪些卡着、哪些等自己拍板。这个备忘录让 AI 在干活时顺手记下来，你只需要看。
 
-- **数据是纯 Markdown**：一周一个文件，放在 `~/memo/`。任何能写文件的 AI 都能维护，不需要 API、插件或额外权限。
+- **数据是纯 Markdown**：一周一个文件，放在 `~/human-brain-memo/`。任何能写文件的 AI 都能维护，不需要 API、插件或额外权限。
 - **桌面小窗**：可置顶，菜单栏显示今天未完成的数量。文件一改，窗口 1 秒内刷新。
 - **按天组织**：待排 + 周一到周日。没做完的事项每天自动顺延到今天，并标出拖了几天。
-- **状态、类别、标签**：未开始 / 进行中 / 已完成 / 放弃；类别和标签都可自定义，可以按标签筛选。
+- **指挥中心**：除了未开始 / 进行中 / 已完成 / 放弃，还有「AI 工作中」和「等待人介入」。菜单栏直接显示有几件事卡在你这里。
+- **三层分类**：类别（`fix:`）、标记（任意 emoji）、标签（`#web`），都可自定义，都和状态分开。可以按标记和标签筛选。
 
 ## 安装
 
@@ -20,14 +21,14 @@ cd human-brain-memo
 open ~/Applications/Memo.app
 ```
 
-首次启动会在 `~/memo/` 生成 `memo.md` 和 `config.json`。右键菜单栏图标可以打开它们，也可以设置开机启动。
+首次启动会在 `~/human-brain-memo/` 生成 `memo.md` 和 `config.json`。右键菜单栏图标可以打开它们，也可以设置开机启动。
 
 ## 让 AI 维护它
 
 在全局的 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 或任何 agent 的全局说明里加一句：
 
 ```markdown
-做我关心的工作时，按 `~/memo/memo.md` 的说明维护 `~/memo/` 里的备忘录。
+做我关心的工作时，按 `~/human-brain-memo/memo.md` 的说明维护 `~/human-brain-memo/` 里的备忘录。
 ```
 
 `memo.md` 是唯一的说明文件：前半写你的要求（什么该记、用哪些类别和标签），最后是 App 依赖的文件格式。要求部分随便改，AI 会照着做。
@@ -41,23 +42,30 @@ open ~/Applications/Memo.app
 - [ ] insight: 还没排到哪天的调查 #work ^k3p
 
 ## 周三 12-23
-- [~] feature: 正在做的功能 #work @claude ↩12-22 ^d4m
+- [>] feature: 🚩 AI 正在做的功能 #work @claude ↩12-22 ^d4m
     详细说明缩进 4 个空格，可以多行。
+- [!] fix: 等你拍板的 bug #work @codex ^e7q
+    要你做：选方案 A 还是 B。
+- [~] feature: 你自己在做的事 #work ^m2c
 - [x] fix: 修好的 bug #work ^e9x
 ```
 
 | 写法 | 含义 |
 |---|---|
-| `[ ]` `[~]` `[x]` `[-]` | 未开始、进行中、已完成、放弃 |
+| `[ ]` `[~]` `[x]` `[-]` | 未开始、进行中（你在做）、已完成、放弃 |
+| `[>]` | AI 工作中 |
+| `[!]` | 等待人介入：要你决定、审阅、登录或给数据。菜单栏会显示「待你 N」 |
 | `insight:` | 类别，可在 config.json 里自定义 |
+| `🚩` | 标记：另一层分类，写在标题开头，可在 config.json 里自定义。和状态无关 |
 | `#work` | 标签（`#` 后紧跟数字的不算） |
 | `@claude` | 哪个 AI 加的 |
 | `↩12-22` | App 顺延时记下的起始日期 |
 | `^d4m` | 事项 ID，由 App 自动补 |
+| `曾用名：…` | 写在说明行。在窗口里改标题时 App 自动追加旧名，AI 下次按旧名也能找到这一条 |
 
-窗口里的每次修改都会先从磁盘重新读文件，所以不会覆盖 AI 刚写进去的内容。窗口里改错了可以点撤销。
+窗口里点标题文字直接编辑，点行里其他地方或右侧图标展开说明。窗口里的每次修改都会先从磁盘重新读文件，所以不会覆盖 AI 刚写进去的内容。窗口里改错了可以点撤销。
 
-## 配置：`~/memo/config.json`
+## 配置：`~/human-brain-memo/config.json`
 
 所有字段都可以省略，省略的用默认值。改完保存，1 秒内生效；JSON 写错时窗口底部会提示，并继续用上一版配置。
 
@@ -75,6 +83,10 @@ open ~/Applications/Memo.app
     { "name": "insight", "color": "#30B0C7" },
     { "name": "feature", "color": "#5856D6" },
     { "name": "fix", "color": "#FF3B30" }
+  ],
+  "marks": [
+    { "mark": "🔥", "label": "紧急" },
+    { "mark": "🚩", "label": "重点" }
   ],
   "views": ["today", "week", "project"],
   "show": {
@@ -95,6 +107,7 @@ open ~/Applications/Memo.app
 | `font.size` | 正文字号（8–40），其他文字等比缩放 |
 | `theme.*` | 颜色，`#RRGGBB` 或 `#RRGGBBAA`。`background` / `backgroundDark` 分别是浅色、深色模式的背景 |
 | `kinds` | 类别及颜色。顺序就是窗口里分组的顺序；置空数组则不分类 |
+| `marks` | 标记分类。`mark` 可以是任何 emoji 或不含空格的词（如 `P0`），分几种都行；置空数组则不用标记。同一类别里，带标记的按数组顺序排在前面 |
 | `views` | 顶栏显示哪些视图、什么顺序：`today` 今天、`week` 本周、`project` 按标签分组 |
 | `show.filterBar` | 标签筛选栏 |
 | `show.kindHeaders` | 类别小标题 |
@@ -103,7 +116,7 @@ open ~/Applications/Memo.app
 | `show.progress` | 每节右上角的完成数 |
 | `show.weekends` | 本周视图是否总显示周六周日（有事项的日子始终显示） |
 
-类别和标签的**用法**（什么算 insight、有哪些标签）写在 `memo.md` 里给 AI 看；`config.json` 只管窗口怎么显示。
+类别、标记和标签的**用法**（什么算 insight、谁来加标记、有哪些标签）写在 `memo.md` 里给 AI 看；`config.json` 只管窗口怎么显示。
 
 ## 开发
 
@@ -120,7 +133,7 @@ MEMO_DIR=/tmp/memo-dev swift run   # 用临时目录调试，不碰真实数据
 - 只支持 macOS
 - 没有全局快捷键，不支持拖拽排序
 - 界面文字只有中文
-- Codex 的 workspace-write 沙箱默认写不了 `~/memo`，需要把它加进 `writable_roots`
+- Codex 的 workspace-write 沙箱默认写不了 `~/human-brain-memo`，需要把它加进 `writable_roots`
 
 ## License
 

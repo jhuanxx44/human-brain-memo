@@ -11,6 +11,7 @@ struct ContentView: View {
     @EnvironmentObject var settings: Settings
     @AppStorage("mode") private var modeRaw = ViewMode.today.rawValue
     @AppStorage("tagFilter") private var tagFilter = ""
+    @AppStorage("markFilter") private var markFilter = ""
 
     private var mode: ViewMode {
         let views = settings.r.views
@@ -20,11 +21,16 @@ struct ContentView: View {
 
     /// 筛选栏关掉时不再按标签筛选，避免看不见的筛选藏掉事项。
     private var activeTag: String { settings.r.show.filterBar ? tagFilter : "" }
+    /// 配置里已经没有的标记不再生效。
+    private var activeMark: String {
+        guard settings.r.show.filterBar, settings.r.marks.contains(where: { $0.mark == markFilter }) else { return "" }
+        return markFilter
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             toolbar
-            if settings.r.show.filterBar && (!allTags.isEmpty || !tagFilter.isEmpty) {
+            if settings.r.show.filterBar && (!allTags.isEmpty || !tagFilter.isEmpty || !presentMarks.isEmpty) {
                 filterBar
             }
             Divider().opacity(0.5)
@@ -95,7 +101,10 @@ struct ContentView: View {
     private var filterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 5) {
-                FilterChip(label: "全部", selected: tagFilter.isEmpty) { tagFilter = "" }
+                FilterChip(label: "全部", selected: tagFilter.isEmpty && activeMark.isEmpty) { tagFilter = ""; markFilter = "" }
+                ForEach(presentMarks, id: \.self) { m in
+                    FilterChip(label: m, selected: activeMark == m) { markFilter = activeMark == m ? "" : m }
+                }
                 ForEach(allTags, id: \.self) { t in
                     FilterChip(label: "#\(t)", selected: tagFilter == t) {
                         tagFilter = tagFilter == t ? "" : t
@@ -128,8 +137,16 @@ struct ContentView: View {
         }.map(\.element)
     }
 
+    /// 本周出现过的标记，按 config 里的顺序。
+    private var presentMarks: [String] {
+        let used = Set(store.doc.sections.flatMap { $0.items.compactMap(\.mark) })
+        return settings.r.marks.map(\.mark).filter { used.contains($0) }
+    }
+
     private func visible(_ items: [Item]) -> [Item] {
-        activeTag.isEmpty ? items : items.filter { $0.tags.contains(activeTag) }
+        items.filter { it in
+            (activeTag.isEmpty || it.tags.contains(activeTag)) && (activeMark.isEmpty || it.mark == activeMark)
+        }
     }
 
     // MARK: 视图
@@ -298,7 +315,12 @@ struct ProjectGroupView: View {
             .contentShape(Rectangle())
             .onTapGesture { collapsed.toggle() }
             if !collapsed {
-                ForEach(rows.sorted { settings.kindRank($0.0.kind) < settings.kindRank($1.0.kind) }, id: \.0.id) { item, day in
+                ForEach(rows.enumerated().sorted { a, b in
+                    let (ka, kb) = (settings.kindRank(a.element.0.kind), settings.kindRank(b.element.0.kind))
+                    if ka != kb { return ka < kb }
+                    let (pa, pb) = (a.element.0.markIndex ?? Int.max, b.element.0.markIndex ?? Int.max)
+                    return pa != pb ? pa < pb : a.offset < b.offset
+                }.map(\.element), id: \.0.id) { item, day in
                     ItemRow(item: item, dayLabel: day, hideTags: [name, filterTag])
                 }
             }
@@ -310,14 +332,24 @@ struct ProjectGroupView: View {
 
 // MARK: - 行
 
+/// 状态图标只用一个圆：形状表示一级状态，颜色表示轮到谁。
+/// - 空圆 = 未开始，半圆 = 进行中，实心勾 = 已完成，斜线圆 = 放弃
+/// - 灰 = 没人在做，橙 = 轮到你，靛蓝 = 轮到 AI，绿 = 完成
+/// 等待人介入和「我在做」都是轮到你，同为橙色半圆；等待人介入另在标题后显示「等你」。
 struct StatusIcon: View {
     let status: Status
+
+    static let human = Color.orange
+    static let ai = Color.indigo
+
     var body: some View {
         switch status {
         case .todo: Image(systemName: "circle").foregroundStyle(.secondary)
-        case .doing: Image(systemName: "circle.lefthalf.filled").foregroundStyle(.orange)
+        case .doing: Image(systemName: "circle.lefthalf.filled").foregroundStyle(StatusIcon.human)
+        case .ai: Image(systemName: "circle.lefthalf.filled").foregroundStyle(StatusIcon.ai)
+        case .waiting: Image(systemName: "circle.lefthalf.filled").foregroundStyle(StatusIcon.human)
         case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-        case .dropped: Image(systemName: "minus.circle").foregroundStyle(.tertiary)
+        case .dropped: Image(systemName: "circle.slash").foregroundStyle(.tertiary)
         }
     }
 }
@@ -363,32 +395,23 @@ struct ItemRow: View {
                 .help("\(item.status.label)，点击切换")
 
                 if editing {
-                    TextField("", text: $draft)
+                    TextField("", text: $draft, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(settings.font(13))
+                        .lineLimit(1...4)
                         .focused($titleFocus)
                         .onSubmit(commitTitle)
                         .onExitCommand { editing = false }
                         .onChange(of: titleFocus) { _, f in if !f { commitTitle() } }
                 } else {
                     titleLine
-                        .contentShape(Rectangle())
-                        // 不用 onTapGesture(count: 2)：它会让单击等双击超时才触发。
-                        // 第一下立刻展开；双击的第二下撤回展开并进入编辑。
-                        .onTapGesture {
-                            if (NSApp.currentEvent?.clickCount ?? 1) >= 2 {
-                                expanded.toggle()
-                                startEdit()
-                            } else {
-                                toggleExpand()
-                            }
-                        }
                 }
                 Spacer(minLength: 0)
-                if !item.notes.isEmpty && !expanded {
-                    Image(systemName: "text.alignleft").font(.system(size: 9)).foregroundStyle(.tertiary)
-                }
+                notesToggle
             }
+            // 点标题文字是编辑（见 titleLine）；点行里其他地方是展开/收起说明。
+            .contentShape(Rectangle())
+            .onTapGesture { if !editing { toggleExpand() } }
 
             if expanded {
                 TextField("详细说明（⌥↩ 换行，↩ 保存）", text: $noteDraft, axis: .vertical)
@@ -404,7 +427,7 @@ struct ItemRow: View {
         }
         .padding(.vertical, 1)
         .contextMenu { menu }
-        .onChange(of: item.notes) { _, n in if !noteFocus { noteDraft = n.joined(separator: "\n") } }
+        .onChange(of: item.notes) { _, _ in if !noteFocus { noteDraft = item.visibleNotes.joined(separator: "\n") } }
     }
 
     private var titleLine: some View {
@@ -414,6 +437,10 @@ struct ItemRow: View {
                 .strikethrough(item.status == .dropped)
                 .foregroundStyle(faded ? .secondary : .primary)
                 .fixedSize(horizontal: false, vertical: true)
+                // 悬停显示文字光标，提示点一下就能改。用 set 而不是 push/pop，避免视图消失时光标栈失衡。
+                .onHover { inside in (inside ? NSCursor.iBeam : NSCursor.arrow).set() }
+                .onTapGesture { startEdit() }
+            if item.status == .waiting { Chip(text: "等你", color: StatusIcon.human).help("进行中 · 等待人介入，展开看「要你做」") }
             if dayLabel != nil, let k = item.kind { Chip(text: k, color: settings.kindColor(k)) }
             if let dayLabel { Chip(text: dayLabel) }
             if settings.r.show.tags {
@@ -433,12 +460,25 @@ struct ItemRow: View {
         }
     }
 
-    @ViewBuilder private var menu: some View {
-        ForEach([Status.todo, .doing, .done, .dropped], id: \.self) { s in
-            Button { store.setStatus(item.id, s) } label: {
-                Label(s.label, systemImage: s == item.status ? "checkmark" : "")
-            }
+    private var notesToggle: some View {
+        Button { toggleExpand() } label: {
+            Image(systemName: expanded ? "chevron.up" : "text.alignleft")
+                .font(.system(size: 9))
+                .foregroundStyle(item.visibleNotes.isEmpty && !expanded ? HierarchicalShapeStyle.quaternary : .tertiary)
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .help(expanded ? "收起说明" : (item.visibleNotes.isEmpty ? "添加说明" : "展开说明"))
+    }
+
+    @ViewBuilder private var menu: some View {
+        statusButton(.todo)
+        Menu(item.status.owner == nil ? "进行中" : "✓ 进行中") {
+            ForEach([Status.doing, .ai, .waiting], id: \.self) { statusButton($0, title: $0.owner) }
+        }
+        statusButton(.done)
+        statusButton(.dropped)
         if !settings.kindNames.isEmpty {
             Menu("类别") {
                 ForEach(settings.kindNames, id: \.self) { k in
@@ -447,6 +487,17 @@ struct ItemRow: View {
                     }
                 }
                 Button("无") { store.setKind(item.id, nil) }
+            }
+        }
+        if !settings.r.marks.isEmpty {
+            Menu("标记") {
+                ForEach(settings.r.marks, id: \.mark) { p in
+                    Button { store.setMark(item.id, p.mark) } label: {
+                        Label(p.label.isEmpty ? p.mark : "\(p.mark) \(p.label)",
+                              systemImage: item.mark == p.mark ? "checkmark" : "")
+                    }
+                }
+                Button("无") { store.setMark(item.id, nil) }
             }
         }
         Divider()
@@ -463,6 +514,12 @@ struct ItemRow: View {
         Button("删除", role: .destructive) { store.delete(item.id) }
     }
 
+    private func statusButton(_ s: Status, title: String? = nil) -> some View {
+        Button { store.setStatus(item.id, s) } label: {
+            Label(title ?? s.label, systemImage: s == item.status ? "checkmark" : "")
+        }
+    }
+
     private func startEdit() {
         draft = item.kind.map { "\($0): \(item.text)" } ?? item.text
         editing = true
@@ -477,13 +534,13 @@ struct ItemRow: View {
     }
 
     private func toggleExpand() {
-        if !expanded { noteDraft = item.notes.joined(separator: "\n") }
+        if !expanded { noteDraft = item.visibleNotes.joined(separator: "\n") }
         else { commitNotes() }
         expanded.toggle()
     }
 
     private func commitNotes() {
-        let current = item.notes.joined(separator: "\n")
+        let current = item.visibleNotes.joined(separator: "\n")
         if noteDraft.trimmingCharacters(in: .whitespacesAndNewlines) != current.trimmingCharacters(in: .whitespacesAndNewlines) {
             store.setNotes(item.id, noteDraft)
         }
@@ -572,14 +629,22 @@ struct KindGroup {
     static func groups(_ items: [Item], kinds: [String], headers: Bool) -> [KindGroup] {
         var out: [KindGroup] = []
         for k in kinds {
-            let g = items.filter { $0.kind == k }
+            let g = byMark(items.filter { $0.kind == k })
             if !g.isEmpty { out.append(KindGroup(title: k, kind: k, items: g, showHeader: headers)) }
         }
-        let rest = items.filter { $0.kind == nil || !kinds.contains($0.kind!) }
+        let rest = byMark(items.filter { $0.kind == nil || !kinds.contains($0.kind!) })
         if !rest.isEmpty {
             out.append(KindGroup(title: "未分类", kind: nil, items: rest, showHeader: headers && !out.isEmpty))
         }
         return out
+    }
+
+    /// 带标记的按 config 里的顺序排在前面，其余保持文件里的顺序。
+    static func byMark(_ items: [Item]) -> [Item] {
+        items.enumerated().sorted { a, b in
+            let (pa, pb) = (a.element.markIndex ?? Int.max, b.element.markIndex ?? Int.max)
+            return pa != pb ? pa < pb : a.offset < b.offset
+        }.map(\.element)
     }
 }
 
