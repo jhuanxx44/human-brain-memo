@@ -26,7 +26,7 @@ cd human-brain-memo
 open ~/Applications/Memo.app
 ```
 
-For English, set `"language": "en"` in `~/human-brain-memo/config.json`, then delete `memo.md` there so the app regenerates it in English. The app creates both files on first launch. Right-click the menu bar icon to open them or to turn on launch at login. Press ⌘, in the window to open `config.json`. Week files left at the top level by older versions are moved into `weeks/` automatically.
+For English, set `"language": "en"` in `~/human-brain-memo/config.json`, then delete `memo.md` there so the app regenerates it in English. The app creates both files on first launch. Right-click the menu bar icon to open them or to turn on launch at login. Press ⌘, in the window to open `config.json`. Week files left at the top level by older versions are moved into `weeks/` automatically. If `weeks/` already has that file, the two are merged item by item and the original is kept in `weeks/.merged/`.
 
 ## Let your AI maintain it
 
@@ -69,7 +69,7 @@ When working on things I care about, maintain the memo in `~/human-brain-memo/` 
 
 Status icons: empty circle is not started, blue half circle is in progress, green check is done, slashed circle is dropped. Click the icon to cycle not started → in progress → done. ⌥-click to drop. Right-click to pick any status. Items that need you show a pulsing 🙋 after the title. Hover over it to reveal an ✕, and click the ✕ to lower the hand and return the item to in progress.
 
-Click a title to edit it. Click elsewhere on a row to show its notes. Tags carried by more than half of this week's items aren't repeated on every row, but you can still filter by them from the tag menu in the toolbar. "↩Nd" shows after 3 days of carry-over and turns red after 5. Every change in the window rereads the file from disk first, so it never overwrites what an agent just wrote. Undo is in the toolbar.
+Click a title to edit it. Click elsewhere on a row to show its notes. Tags carried by more than half of this week's items aren't repeated on every row, but you can still filter by them from the tag menu in the toolbar. "↩Nd" shows after 3 days of carry-over and turns red after 5. Every change in the window rereads the file from disk first, so it never overwrites what an agent just wrote. Undo is in the toolbar. If an agent changed the file after your edit, undo is cancelled instead of wiping the agent's changes. Content the app doesn't recognize (paragraphs, code blocks, custom headings) stays where it was. If a file isn't valid UTF-8, the app warns and doesn't write to it.
 
 ## Configuration: `~/human-brain-memo/config.json`
 

@@ -42,7 +42,7 @@ struct ContentView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
             }
-            if let err = store.lastError ?? settings.error {
+            if let err = store.lastError ?? store.fileError ?? settings.error {
                 Text(err).font(.caption).foregroundStyle(.red).padding(6)
                     .onTapGesture { store.lastError = nil }
             }
@@ -148,8 +148,9 @@ struct ContentView: View {
 
     /// 本周出现过的标记，按 config 里的顺序。
     private var presentMarks: [String] {
+        // 正在筛选的标记即使本周没人用，也要留着，不然列表是空的却找不到地方取消筛选
         let used = Set(store.doc.sections.flatMap { $0.items.compactMap(\.mark) })
-        return settings.r.marks.map(\.mark).filter { used.contains($0) }
+        return settings.r.marks.map(\.mark).filter { used.contains($0) || $0 == activeMark }
     }
 
     private func visible(_ items: [Item]) -> [Item] {
@@ -163,13 +164,13 @@ struct ContentView: View {
     @ViewBuilder private var todayView: some View {
         let todayKind = SectionKind.day(store.today)
         SectionView(kind: todayKind, title: Week.header(for: store.today),
-                    items: visible(section(todayKind)?.items ?? []), filterTag: activeTag, hideTags: hidden)
+                    items: visible(section(todayKind)?.items ?? []), filterTag: activeTag, filterMark: activeMark, hideTags: hidden)
         SectionView(kind: .backlog, title: Week.backlogHeader, items: visible(section(.backlog)?.items ?? []),
-                    filterTag: activeTag, hideTags: hidden)
+                    filterTag: activeTag, filterMark: activeMark, hideTags: hidden)
     }
 
     @ViewBuilder private var weekView: some View {
-        SectionView(kind: .backlog, title: Week.backlogHeader, items: visible(section(.backlog)?.items ?? []), filterTag: activeTag, hideTags: hidden)
+        SectionView(kind: .backlog, title: Week.backlogHeader, items: visible(section(.backlog)?.items ?? []), filterTag: activeTag, filterMark: activeMark, hideTags: hidden)
         ForEach(weekDays, id: \.self) { d in
             let kind = SectionKind.day(d)
             let isToday = d == store.today
@@ -179,7 +180,7 @@ struct ContentView: View {
                 SectionView(kind: kind, title: Week.header(for: d), subtitle: isToday ? tr("今天", "Today") : nil,
                             items: items,
                             startCollapsed: d < store.today && items.allSatisfy { !$0.status.isOpen },
-                            filterTag: activeTag, hideTags: hidden)
+                            filterTag: activeTag, filterMark: activeMark, hideTags: hidden)
             }
         }
         if activeTag.isEmpty {
@@ -248,12 +249,14 @@ struct SectionView: View {
     var highlight = false
     var extra: [String] = []
     var filterTag = ""
+    var filterMark = ""
     var hideTags: Set<String> = []
     @State private var collapsed: Bool
 
     init(kind: SectionKind, title: String, subtitle: String? = nil, items: [Item], highlight: Bool = false,
-         startCollapsed: Bool = false, extra: [String] = [], filterTag: String = "", hideTags: Set<String> = []) {
+         startCollapsed: Bool = false, extra: [String] = [], filterTag: String = "", filterMark: String = "", hideTags: Set<String> = []) {
         self.hideTags = hideTags
+        self.filterMark = filterMark
         self.kind = kind
         self.title = title
         self.subtitle = subtitle
@@ -293,7 +296,7 @@ struct SectionView: View {
                 ForEach(Array(extra.enumerated()), id: \.offset) { _, l in
                     Text(l).font(settings.font(12)).foregroundStyle(.secondary).padding(.leading, 22)
                 }
-                AddRow(kind: kind, tag: filterTag)
+                AddRow(kind: kind, tag: filterTag, mark: filterMark)
             }
         }
         .padding(.horizontal, 8)
@@ -383,7 +386,6 @@ struct WaitingChip: View {
     @EnvironmentObject var settings: Settings
     var animate: Bool
     var onDismiss: () -> Void
-    @State private var expanded = false
     @State private var hovering = false
 
     var body: some View {
@@ -407,23 +409,23 @@ struct WaitingChip: View {
         .padding(.vertical, 1)
         .background(Capsule().fill(StatusIcon.human.opacity(0.18)))
         .background {
-            if animate && !hovering {
-                Capsule()
-                    .stroke(StatusIcon.human, lineWidth: 2)
-                    .scaleEffect(expanded ? 1.5 : 1)
-                    .opacity(expanded ? 0 : 0.8)
-            }
+            if animate && !hovering { PulseRing() }
         }
         .fixedSize()
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
-        .onAppear { startPulse() }
-        .onChange(of: animate) { _, _ in startPulse() }
     }
+}
 
-    private func startPulse() {
-        expanded = false
-        guard animate else { return }
-        withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { expanded = true }
+/// 一圈向外扩散、渐隐的橙色光环，一直循环。用 PhaseAnimator 驱动，视图移除后再出现也会重新开始。
+struct PulseRing: View {
+    var body: some View {
+        Capsule()
+            .stroke(StatusIcon.human, lineWidth: 2)
+            .phaseAnimator([false, true]) { ring, out in
+                ring.scaleEffect(out ? 1.5 : 1).opacity(out ? 0 : 0.8)
+            } animation: { out in
+                out ? .easeOut(duration: 1.6) : nil
+            }
     }
 }
 
@@ -438,6 +440,9 @@ struct ItemRow: View {
     @State private var draft = ""
     @State private var expanded = false
     @State private var noteDraft = ""
+    /// 开始编辑时的标题和说明。只有用户真改了才保存，编辑期间 AI 的改动不会被这份旧稿盖掉。
+    @State private var titleBase = ""
+    @State private var noteBase: [String] = []
     @State private var hovering = false
     @FocusState private var titleFocus: Bool
     @FocusState private var noteFocus: Bool
@@ -503,7 +508,7 @@ struct ItemRow: View {
         }
         .onHover { hovering = $0 }
         .contextMenu { menu }
-        .onChange(of: item.notes) { _, _ in if !noteFocus { noteDraft = item.visibleNotes.joined(separator: "\n") } }
+        .onChange(of: item.notes) { _, _ in if !noteFocus { loadNotes() } }
     }
 
     private var titleLine: some View {
@@ -602,6 +607,7 @@ struct ItemRow: View {
 
     private func startEdit() {
         draft = item.kind.map { "\($0): \(item.text)" } ?? item.text
+        titleBase = draft
         editing = true
         DispatchQueue.main.async { titleFocus = true }
     }
@@ -609,21 +615,26 @@ struct ItemRow: View {
     private func commitTitle() {
         guard editing else { return }
         editing = false
-        let original = item.kind.map { "\($0): \(item.text)" } ?? item.text
-        if draft != original { store.setText(item.id, draft) }
+        if draft != titleBase { store.setText(item.id, draft) }
     }
 
     private func toggleExpand() {
-        if !expanded { noteDraft = item.visibleNotes.joined(separator: "\n") }
+        if !expanded { loadNotes() }
         else { commitNotes() }
         expanded.toggle()
     }
 
+    private func loadNotes() {
+        noteBase = item.visibleNotes
+        noteDraft = noteBase.joined(separator: "\n")
+    }
+
+    /// 失焦和收起都会调用，没改过就什么都不做，所以重复调用也只写一次。
     private func commitNotes() {
-        let current = item.visibleNotes.joined(separator: "\n")
-        if noteDraft.trimmingCharacters(in: .whitespacesAndNewlines) != current.trimmingCharacters(in: .whitespacesAndNewlines) {
-            store.setNotes(item.id, noteDraft)
-        }
+        let base = noteBase.joined(separator: "\n")
+        guard noteDraft.trimmingCharacters(in: .whitespacesAndNewlines) != base.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        store.setNotes(item.id, noteDraft, base: noteBase)
+        noteBase = noteDraft.components(separatedBy: "\n")
     }
 }
 
@@ -632,6 +643,7 @@ struct AddRow: View {
     @EnvironmentObject var settings: Settings
     let kind: SectionKind
     var tag = ""
+    var mark = ""
     @State private var adding = false
     @State private var text = ""
     @FocusState private var focus: Bool
@@ -675,9 +687,12 @@ struct AddRow: View {
         }
     }
 
+    /// 正在按标签或标记筛选时，新事项自动带上它们，不然一加就被筛掉了。
     private func tagged(_ t: String) -> String {
-        guard !tag.isEmpty, !Item(text: t).tags.contains(tag) else { return t }
-        return t.trimmingCharacters(in: .whitespaces) + " #\(tag)"
+        var it = Item(text: t)
+        if !mark.isEmpty, it.mark != mark { it.text = it.textWithMark(mark) }
+        if !tag.isEmpty, !it.tags.contains(tag) { it.text = it.text.trimmingCharacters(in: .whitespaces) + " #\(tag)" }
+        return it.kind.map { "\($0): \(it.text)" } ?? it.text
     }
 }
 

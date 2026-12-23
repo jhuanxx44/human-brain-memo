@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return }
             self.store.reload()
             self.window.backgroundColor = self.settings.nsPaper
-            self.updateBadge(doc: self.store.doc, today: self.store.today)
+            self.updateBadge(doc: self.store.currentDoc, today: self.store.today)
         }
         if !window.setFrameUsingName("MemoMain") { window.center() }
         window.setFrameAutosaveName("MemoMain")
@@ -52,7 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self, event.window === self.window,
                   let content = self.window.contentView,
                   self.window.firstResponder is NSTextView else { return event }
-            let p = content.convert(event.locationInWindow, from: nil)
+            // hitTest 要的是父视图坐标系里的点。NSHostingView 是翻转坐标系，用它自己的坐标会上下颠倒。
+            let p = content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
             var v = content.hitTest(p)
             while let cur = v {
                 if cur is NSTextView || cur is NSTextField { return event }
@@ -72,11 +73,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         store.$pinned.sink { [weak self] p in self?.applyPin(p) }.store(in: &bag)
-        store.$doc.combineLatest(store.$today).sink { [weak self] doc, today in
+        store.$currentDoc.combineLatest(store.$today).sink { [weak self] doc, today in
             self?.updateBadge(doc: doc, today: today)
         }.store(in: &bag)
 
+        NSApp.mainMenu = AppDelegate.makeMainMenu()
+
         showWindow()
+    }
+
+    /// App 不在程序坞显示菜单，但输入框的 ⌘C / ⌘V / ⌘X / ⌘A / ⌘Z 要靠主菜单里的编辑菜单才生效。
+    /// 菜单本身看不见，快捷键照常工作。
+    static func makeMainMenu() -> NSMenu {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        let app = NSMenu()
+        app.addItem(withTitle: tr("退出", "Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = app
+        main.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: tr("编辑", "Edit"))
+        edit.addItem(withTitle: tr("撤销", "Undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: tr("重做", "Redo"), action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: tr("剪切", "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: tr("拷贝", "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: tr("粘贴", "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: tr("全选", "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        main.addItem(editItem)
+        return main
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

@@ -91,9 +91,10 @@ struct Resolved: Equatable {
             tag = t.tag ?? tag
         }
         if let ks = c.kinds {
+            var seen = Set<String>()
             kinds = ks.compactMap { k in
                 let n = k.name.trimmingCharacters(in: .whitespaces)
-                guard !n.isEmpty, !n.contains(" "), !n.contains(":") else { return nil }
+                guard !n.isEmpty, !n.contains(" "), !n.contains(":"), seen.insert(n.lowercased()).inserted else { return nil }
                 return n
             }
         }
@@ -106,7 +107,8 @@ struct Resolved: Equatable {
             }
         }
         if let vs = c.views {
-            let parsed = vs.compactMap { ViewMode(rawValue: $0.lowercased()) }
+            var seen = Set<ViewMode>()
+            let parsed = vs.compactMap { ViewMode(rawValue: $0.lowercased()) }.filter { seen.insert($0).inserted }
             if !parsed.isEmpty { views = parsed }
         }
         if let s = c.show {
@@ -142,8 +144,10 @@ final class Settings: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
     }
 
+    /// 文件不存在时写入默认内容。用 attributesOfItem 判断，它不跟随符号链接：
+    /// 指向不存在的符号链接不会被一个普通文件替换掉。
     private static func writeIfMissing(_ url: URL, _ content: String) {
-        guard !FileManager.default.fileExists(atPath: url.path) else { return }
+        guard (try? FileManager.default.attributesOfItem(atPath: url.path)) == nil else { return }
         try? content.write(to: url, atomically: true, encoding: .utf8)
     }
 
@@ -161,6 +165,8 @@ final class Settings: ObservableObject {
     /// memo.md 不存在时按当前语言生成。切到英文后删掉它，就会得到英文模板。
     private func writeMemoIfMissing() {
         Settings.writeIfMissing(Settings.memoURL, r.language == .en ? Settings.defaultMemoEn : Settings.defaultMemo)
+        // config.json 被删了就重建一份默认的，用户随时有文件可改
+        Settings.writeIfMissing(Settings.url, Settings.defaultConfig)
     }
 
     private func load() {

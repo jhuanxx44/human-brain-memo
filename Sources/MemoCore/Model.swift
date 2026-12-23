@@ -79,6 +79,8 @@ public struct Item: Identifiable, Equatable, Sendable {
     public var carriedFrom: String?
     public var notes: [String]
     public var kind: String?
+    /// 紧跟在这一条后面、不属于说明的原始行（段落、代码块等），原样写回。
+    public var after: [String] = []
 
     /// text 开头如果是 "fix:" 这类前缀，会解析进 kind。
     public init(id: String = "", status: Status = .todo, text: String, carriedFrom: String? = nil, notes: [String] = [], kind: String? = nil) {
@@ -202,14 +204,19 @@ public struct Section: Equatable, Sendable {
     public var kind: SectionKind
     public var header: String
     public var items: [Item]
-    /// 节内无法识别的行，原样保留。
-    public var extra: [String]
+    /// 节标题和第一条事项之间无法识别的行，原样保留。
+    public var lead: [String]
 
-    public init(kind: SectionKind, header: String, items: [Item] = [], extra: [String] = []) {
+    public init(kind: SectionKind, header: String, items: [Item] = [], lead: [String] = []) {
         self.kind = kind
         self.header = header
         self.items = items
-        self.extra = extra
+        self.lead = lead
+    }
+
+    /// 节内所有无法识别的非空行，给界面显示用。
+    public var extra: [String] {
+        (lead + items.flatMap(\.after)).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
     public var date: Date? {
@@ -223,6 +230,10 @@ public struct WeekDoc: Equatable, Sendable {
     public var monday: Date
     public var preamble: [String]
     public var sections: [Section]
+    /// 文件里原有的 `# 标题` 行，写回时保留。
+    public var title: String?
+    /// 原文件用 CRLF 换行时按 CRLF 写回。
+    public var crlf = false
 
     public init(weekId: String) {
         self.weekId = weekId
@@ -291,20 +302,57 @@ public struct WeekDoc: Equatable, Sendable {
     /// 给没有 ID 的事项补 ID。返回是否有改动。
     @discardableResult
     public mutating func assignMissingIds() -> Bool {
-        var taken = Set<String>()
+        // 先登记文件里所有已有的 ID，新 ID 才不会抢占后面某条的 ID
+        var taken = allIds
+        var seen = Set<String>()
         var changed = false
         for s in sections.indices {
             for i in sections[s].items.indices {
                 let id = sections[s].items[i].id
-                if id.isEmpty || taken.contains(id) {
-                    sections[s].items[i].id = WeekDoc.newId(avoiding: &taken)
+                if id.isEmpty || seen.contains(id) {
+                    let n = WeekDoc.newId(avoiding: &taken)
+                    sections[s].items[i].id = n
+                    seen.insert(n)
                     changed = true
                 } else {
-                    taken.insert(id)
+                    seen.insert(id)
                 }
             }
         }
         return changed
+    }
+
+    /// 把另一份同周文件（比如按旧规则写在顶层的）并进来。
+    /// - 这里没有的事项（按 ID，没有 ID 时按名字）加进对应的节。
+    /// - 两边都有的：补上对方多出的说明行；这里还没完成时才采用对方的状态，已完成或放弃的不会被改回去。
+    public mutating func absorb(_ other: WeekDoc) {
+        for line in other.preamble where !preamble.contains(line) { preamble.append(line) }
+        for sec in other.sections {
+            if !sec.lead.isEmpty {
+                let s = ensureSection(sec.kind)
+                for l in sec.lead where !sections[s].lead.contains(l) { sections[s].lead.append(l) }
+            }
+            for it in sec.items {
+                let hit = it.id.isEmpty ? nil : locate(it.id)
+                if let (s, i) = hit ?? locate(name: it.coreName) {
+                    var t = sections[s].items[i]
+                    if t.status.isOpen { t.status = it.status }
+                    for n in it.notes where !t.notes.contains(n) { t.notes.append(n) }
+                    for a in it.after where !t.after.contains(a) { t.after.append(a) }
+                    sections[s].items[i] = t
+                } else {
+                    insert(it, into: sec.kind)
+                }
+            }
+        }
+    }
+
+    private func locate(name: String) -> (Int, Int)? {
+        guard !name.isEmpty else { return nil }
+        for (s, sec) in sections.enumerated() {
+            if let i = sec.items.firstIndex(where: { $0.coreName == name }) { return (s, i) }
+        }
+        return nil
     }
 
     public static func newId(avoiding taken: inout Set<String>) -> String {

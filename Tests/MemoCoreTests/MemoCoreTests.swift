@@ -8,10 +8,12 @@ final class MemoCoreTests: XCTestCase {
 
     func testEnglish() {
         Lang.current = .en
-        // 英文模式下中英文节标题都认，写回时统一成英文
-        let doc = WeekDoc.parse("## Backlog\n- [ ] a ^a01\n\n## 周三 12-23\n- [~] b ^a02\n\n## thu 12-24\n- [ ] c ^a03\n", weekId: "2026-W52")
-        XCTAssertEqual(doc.sections.map(\.header), ["Backlog", "Wed 12-23", "Thu 12-24"])
-        XCTAssertTrue(doc.serialize().contains("## Wed 12-23\n- [~] b ^a02"))
+        // 中英文节标题都认。已有的标题原样保留，App 新建的节用当前语言
+        var doc = WeekDoc.parse("## Backlog\n- [ ] a ^a01\n\n## 周三 12-23\n- [~] b ^a02\n\n## thu 12-24\n- [ ] c ^a03\n", weekId: "2026-W52")
+        XCTAssertEqual(doc.sections.map(\.kind), [.backlog, .day(Week.day(2, from: doc.monday)), .day(Week.day(3, from: doc.monday))])
+        XCTAssertEqual(doc.sections.map(\.header), ["Backlog", "周三 12-23", "thu 12-24"])
+        doc.ensureSection(.day(Week.day(4, from: doc.monday)))
+        XCTAssertEqual(doc.sections.last?.header, "Fri 12-25")
 
         var it = Item(text: "Login page", notes: ["曾用名：Old"])
         XCTAssertEqual(it.formerNames, ["Old"])
@@ -21,7 +23,114 @@ final class MemoCoreTests: XCTestCase {
         XCTAssertEqual(it.formerNames, ["Old", "Login page"])
 
         Lang.current = .zh
-        XCTAssertEqual(WeekDoc.parse("## Backlog\n- [ ] a\n", weekId: "2026-W52").sections[0].header, "待排")
+        var zh = WeekDoc(weekId: "2026-W52")
+        zh.ensureSection(.backlog)
+        XCTAssertEqual(zh.sections[0].header, "待排")
+    }
+
+    // MARK: 评审发现的问题
+
+    /// 代码块、段落、空行都留在原位，代码块里的行不当成事项或节标题。
+    func testRawContentStaysInPlace() {
+        let src = """
+        # 我的第 52 周
+
+        第一段说明。
+
+        第二段说明。
+
+        ## 周三 12-23
+        节开头的备注
+        - [ ] a ^a01
+        一段写在 a 后面的话
+
+        ```
+        - [ ] not a task
+        ## not a header
+        ```
+        - [ ] b ^a02
+
+        """
+        let doc = WeekDoc.parse(src, weekId: "2026-W52")
+        XCTAssertEqual(doc.sections.count, 1)
+        XCTAssertEqual(doc.sections[0].items.map(\.id), ["a01", "a02"])
+        XCTAssertEqual(doc.serialize(), src)
+    }
+
+    func testCaretAndCarryInsideTitle() {
+        let a = Item.parse(line: "- [ ] compute 2^10")!
+        XCTAssertEqual(a.id, "")
+        XCTAssertEqual(a.text, "compute 2^10")
+        let b = Item.parse(line: "- [ ] 回滚 ↩12-01 的改动 ↩12-20 ^k2m")!
+        XCTAssertEqual(b.text, "回滚 ↩12-01 的改动")
+        XCTAssertEqual(b.carriedFrom, "12-20")
+        XCTAssertEqual(b.id, "k2m")
+    }
+
+    func testHeaders() {
+        let doc = WeekDoc.parse("""
+        ## 周三 12-23 会议日
+        - [ ] a
+        ## Monthly goals
+        - [ ] b
+        ## 待排（低优先）
+        - [ ] c
+        ## 周一 12-28
+        - [ ] d
+        ## 周五 12-23
+        - [ ] e
+        ## 周四
+        - [ ] f
+        """, weekId: "2026-W52")
+        let m = doc.monday
+        func kind(_ text: String) -> SectionKind? { doc.sections.first { $0.items.contains { $0.text == text } }?.kind }
+        XCTAssertEqual(kind("a"), .day(Week.day(2, from: m)))
+        XCTAssertEqual(kind("b"), .other("Monthly goals"))
+        XCTAssertEqual(kind("c"), .backlog)
+        // 日期不在本周：不当成本周某天，也就不会被顺延
+        XCTAssertEqual(kind("d"), .other("周一 12-28"))
+        // 星期名和日期冲突：以日期为准
+        XCTAssertEqual(kind("e"), .day(Week.day(2, from: m)))
+        XCTAssertEqual(kind("f"), .day(Week.day(3, from: m)))
+        let headers = doc.sections.map(\.header)
+        XCTAssertTrue(headers.contains("周三 12-23 会议日"))
+        XCTAssertTrue(headers.contains("待排（低优先）"))
+        XCTAssertTrue(headers.contains("周四 12-24"))
+    }
+
+    func testNewIdNeverStealsLaterId() {
+        // 反复试，确保新 ID 不会和文件里后面那条的 ID 撞上
+        for _ in 0..<200 {
+            var doc = WeekDoc.parse("## 待排\n- [ ] new\n- [ ] old ^aaa\n", weekId: "2026-W52")
+            doc.assignMissingIds()
+            XCTAssertEqual(doc.sections[0].items[1].id, "aaa")
+            XCTAssertNotEqual(doc.sections[0].items[0].id, "aaa")
+        }
+    }
+
+    func testLeapDay() {
+        let ref = Week.cal.date(from: DateComponents(year: 2027, month: 1, day: 4))!
+        let d = Week.pastDate(mmdd: "02-29", reference: ref)!
+        XCTAssertEqual(Week.cal.dateComponents([.year, .month, .day], from: d), DateComponents(year: 2024, month: 2, day: 29))
+    }
+
+    func testNotesKeepNestingAndCRLF() {
+        let src = "## 待排\r\n- [ ] a ^a01\r\n  - 一级\r\n    - 二级\r\n"
+        let doc = WeekDoc.parse(src, weekId: "2026-W52")
+        XCTAssertEqual(doc.sections[0].items[0].notes, ["- 一级", "  - 二级"])
+        let out = doc.serialize()
+        XCTAssertTrue(out.contains("\r\n    - 一级\r\n      - 二级\r\n"))
+        XCTAssertFalse(out.replacingOccurrences(of: "\r\n", with: "").contains("\n"))
+    }
+
+    func testAbsorbStrayCopy() {
+        var main = WeekDoc.parse("## 周三 12-23\n- [x] 已完成的 ^a01\n- [~] 在做的 ^a02\n", weekId: "2026-W52")
+        let stray = WeekDoc.parse("## 周三 12-23\n- [~] 已完成的 ^a01\n- [!] 在做的 ^a02\n    要你做：看一下\n- [ ] 新加的\n", weekId: "2026-W52")
+        main.absorb(stray)
+        let items = main.sections[0].items
+        XCTAssertEqual(items.map(\.status), [.done, .waiting, .todo])
+        XCTAssertEqual(items[1].notes, ["要你做：看一下"])
+        XCTAssertEqual(items[2].text, "新加的")
     }
 
     func testNoKindsByDefault() {
