@@ -2,6 +2,17 @@ import XCTest
 @testable import MemoCore
 
 final class MemoCoreTests: XCTestCase {
+    // 类别默认为空（由用户在 config.json 定义），测试里自己设一组。
+    override func setUp() { Kinds.names = ["insight", "feature", "fix"] }
+    override func tearDown() { Kinds.names = [] }
+
+    func testNoKindsByDefault() {
+        Kinds.names = []
+        let it = WeekDoc.parse("## 待排\n- [ ] fix: 修一个问题\n", weekId: "2026-W52").sections[0].items[0]
+        XCTAssertNil(it.kind)
+        XCTAssertEqual(it.text, "fix: 修一个问题")
+    }
+
     let sample = """
     # 2026-W52
 

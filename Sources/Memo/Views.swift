@@ -30,9 +30,6 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             toolbar
-            if settings.r.show.filterBar && (!allTags.isEmpty || !tagFilter.isEmpty || !presentMarks.isEmpty) {
-                filterBar
-            }
             Divider().opacity(0.5)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -66,6 +63,7 @@ struct ContentView: View {
                 .labelsHidden()
                 .fixedSize()
             }
+            if settings.r.show.filterBar { filterControls }
 
             Spacer(minLength: 4)
 
@@ -96,28 +94,39 @@ struct ContentView: View {
         }
     }
 
-    // MARK: 标签筛选
+    // MARK: 筛选
 
-    private var filterBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
-                FilterChip(label: "全部", selected: tagFilter.isEmpty && activeMark.isEmpty) { tagFilter = ""; markFilter = "" }
-                ForEach(presentMarks, id: \.self) { m in
-                    FilterChip(label: m, selected: activeMark == m) { markFilter = activeMark == m ? "" : m }
-                }
+    /// 标签收进一个下拉菜单，标记个数少，直接平铺。
+    @ViewBuilder private var filterControls: some View {
+        if !allTags.isEmpty || !tagFilter.isEmpty {
+            Menu {
+                Button { tagFilter = "" } label: { Label("全部", systemImage: activeTag.isEmpty ? "checkmark" : "") }
+                Divider()
                 ForEach(allTags, id: \.self) { t in
-                    FilterChip(label: "#\(t)", selected: tagFilter == t) {
-                        tagFilter = tagFilter == t ? "" : t
-                    }
+                    Button { tagFilter = t } label: { Label("#\(t)", systemImage: activeTag == t ? "checkmark" : "") }
                 }
-                if !tagFilter.isEmpty && !allTags.contains(tagFilter) {
-                    FilterChip(label: "#\(tagFilter)", selected: true) { tagFilter = "" }
-                }
+            } label: {
+                Text(activeTag.isEmpty ? "全部标签" : "#\(activeTag)")
             }
-            .padding(.horizontal, 10)
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .padding(.leading, 6)
         }
-        .padding(.bottom, 6)
+        ForEach(presentMarks, id: \.self) { m in
+            FilterChip(label: m, selected: activeMark == m) { markFilter = activeMark == m ? "" : m }
+        }
     }
+
+    /// 本周大多数事项都带的标签（超过一半）在行里不显示，每行重复一遍没有信息量。筛选里仍然有。
+    private var commonTags: Set<String> {
+        let items = store.doc.sections.flatMap(\.items)
+        guard items.count >= 4 else { return [] }
+        var count: [String: Int] = [:]
+        for it in items { for t in Set(it.tags) { count[t, default: 0] += 1 } }
+        return Set(count.filter { $0.value * 2 > items.count }.keys)
+    }
+
+    private var hidden: Set<String> { commonTags.union(activeTag.isEmpty ? [] : [activeTag]) }
 
     /// 本周出现过的标签，按出现次数排。
     private var allTags: [String] {
@@ -153,14 +162,14 @@ struct ContentView: View {
 
     @ViewBuilder private var todayView: some View {
         let todayKind = SectionKind.day(store.today)
-        SectionView(kind: todayKind, title: Week.header(for: store.today), subtitle: "今天",
-                    items: visible(section(todayKind)?.items ?? []), highlight: true, filterTag: activeTag)
+        SectionView(kind: todayKind, title: Week.header(for: store.today),
+                    items: visible(section(todayKind)?.items ?? []), filterTag: activeTag, hideTags: hidden)
         SectionView(kind: .backlog, title: "待排", items: visible(section(.backlog)?.items ?? []),
-                    filterTag: activeTag)
+                    filterTag: activeTag, hideTags: hidden)
     }
 
     @ViewBuilder private var weekView: some View {
-        SectionView(kind: .backlog, title: "待排", items: visible(section(.backlog)?.items ?? []), filterTag: activeTag)
+        SectionView(kind: .backlog, title: "待排", items: visible(section(.backlog)?.items ?? []), filterTag: activeTag, hideTags: hidden)
         ForEach(weekDays, id: \.self) { d in
             let kind = SectionKind.day(d)
             let isToday = d == store.today
@@ -168,9 +177,9 @@ struct ContentView: View {
             // 筛选时不显示没有匹配事项的日子（今天除外）
             if activeTag.isEmpty || isToday || !items.isEmpty {
                 SectionView(kind: kind, title: Week.header(for: d), subtitle: isToday ? "今天" : nil,
-                            items: items, highlight: isToday,
+                            items: items,
                             startCollapsed: d < store.today && items.allSatisfy { !$0.status.isOpen },
-                            filterTag: activeTag)
+                            filterTag: activeTag, hideTags: hidden)
             }
         }
         if activeTag.isEmpty {
@@ -186,7 +195,7 @@ struct ContentView: View {
             Text("本周还没有事项").foregroundStyle(.secondary).padding()
         }
         ForEach(groups, id: \.0) { name, rows in
-            ProjectGroupView(name: name, rows: rows, filterTag: activeTag)
+            ProjectGroupView(name: name, rows: rows, filterTag: activeTag, hideTags: hidden)
         }
     }
 
@@ -239,10 +248,12 @@ struct SectionView: View {
     var highlight = false
     var extra: [String] = []
     var filterTag = ""
+    var hideTags: Set<String> = []
     @State private var collapsed: Bool
 
     init(kind: SectionKind, title: String, subtitle: String? = nil, items: [Item], highlight: Bool = false,
-         startCollapsed: Bool = false, extra: [String] = [], filterTag: String = "") {
+         startCollapsed: Bool = false, extra: [String] = [], filterTag: String = "", hideTags: Set<String> = []) {
+        self.hideTags = hideTags
         self.kind = kind
         self.title = title
         self.subtitle = subtitle
@@ -262,7 +273,7 @@ struct SectionView: View {
                     .foregroundStyle(.tertiary)
                 Text(title).font(settings.font(13, .semibold))
                 if let subtitle {
-                    Text(subtitle).font(settings.font(10, .medium)).foregroundStyle(settings.todayColor)
+                    Text(subtitle).font(settings.font(10, .medium)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if settings.r.show.progress && !items.isEmpty {
@@ -277,7 +288,7 @@ struct SectionView: View {
             if !collapsed {
                 ForEach(KindGroup.groups(items, kinds: settings.kindNames, headers: settings.r.show.kindHeaders), id: \.title) { g in
                     if g.showHeader { KindHeader(title: g.title, kind: g.kind) }
-                    ForEach(g.items) { ItemRow(item: $0, hideTags: [filterTag]) }
+                    ForEach(g.items) { ItemRow(item: $0, hideTags: hideTags.union([filterTag])) }
                 }
                 ForEach(Array(extra.enumerated()), id: \.offset) { _, l in
                     Text(l).font(settings.font(12)).foregroundStyle(.secondary).padding(.leading, 22)
@@ -287,7 +298,6 @@ struct SectionView: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(highlight ? settings.todayColor.opacity(0.10) : .clear))
     }
 }
 
@@ -296,6 +306,7 @@ struct ProjectGroupView: View {
     let name: String
     let rows: [(Item, String)]
     var filterTag = ""
+    var hideTags: Set<String> = []
     @State private var collapsed = false
 
     var body: some View {
@@ -321,7 +332,7 @@ struct ProjectGroupView: View {
                     let (pa, pb) = (a.element.0.markIndex ?? Int.max, b.element.0.markIndex ?? Int.max)
                     return pa != pb ? pa < pb : a.offset < b.offset
                 }.map(\.element), id: \.0.id) { item, day in
-                    ItemRow(item: item, dayLabel: day, hideTags: [name, filterTag])
+                    ItemRow(item: item, dayLabel: day, hideTags: hideTags.union([name, filterTag]))
                 }
             }
         }
@@ -355,17 +366,16 @@ struct StatusIcon: View {
     }
 }
 
+/// 行尾的附属信息（标签、日期、顺延天数）。一律灰色小字、不加底，
+/// 彩色只留给状态图标和「等你」。
 struct Chip: View {
     @EnvironmentObject var settings: Settings
     let text: String
-    var color: Color = .secondary
+    var color: Color? = nil
     var body: some View {
         Text(text)
-            .font(settings.font(10.5))
-            .foregroundStyle(color)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(Capsule().fill(Palette.chip))
+            .font(settings.font(11))
+            .foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.tertiary))
             .fixedSize()
     }
 }
@@ -415,6 +425,7 @@ struct ItemRow: View {
     @State private var draft = ""
     @State private var expanded = false
     @State private var noteDraft = ""
+    @State private var hovering = false
     @FocusState private var titleFocus: Bool
     @FocusState private var noteFocus: Bool
 
@@ -449,7 +460,8 @@ struct ItemRow: View {
                     titleLine
                 }
                 Spacer(minLength: 0)
-                notesToggle
+                // 有说明、悬停或展开时才显示，平时不占视线
+                notesToggle.opacity(hovering || expanded || !item.visibleNotes.isEmpty ? 1 : 0)
             }
             // 点标题文字是编辑（见 titleLine）；点行里其他地方是展开/收起说明。
             .contentShape(Rectangle())
@@ -469,17 +481,14 @@ struct ItemRow: View {
         }
         .padding(.vertical, 1)
         .background(alignment: .leading) {
-            // 等你的整行铺浅橙底，左侧一条橙色竖线，滚动时也一眼能看到。
+            // 等你的行左侧一条橙色竖线，滚动时也一眼能看到。
             if item.status == .waiting {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(StatusIcon.human.opacity(0.12))
-                    .overlay(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 1.5).fill(StatusIcon.human).frame(width: 3)
-                    }
-                    .padding(.horizontal, -6)
-                    .padding(.vertical, -2)
+                RoundedRectangle(cornerRadius: 1.5).fill(StatusIcon.human).frame(width: 3)
+                    .padding(.leading, -8)
+                    .padding(.vertical, -1)
             }
         }
+        .onHover { hovering = $0 }
         .contextMenu { menu }
         .onChange(of: item.notes) { _, _ in if !noteFocus { noteDraft = item.visibleNotes.joined(separator: "\n") } }
     }
@@ -498,19 +507,20 @@ struct ItemRow: View {
                 WaitingChip(animate: settings.r.show.waitingPulse && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
                     .help("进行中 · 等待人介入，展开看「要你做」")
             }
-            if dayLabel != nil, let k = item.kind { Chip(text: k, color: settings.kindColor(k)) }
+            if dayLabel != nil, let k = item.kind { Chip(text: k) }
             if let dayLabel { Chip(text: dayLabel) }
             if settings.r.show.tags {
-                ForEach(item.tags.filter { !hideTags.contains($0) }, id: \.self) { Chip(text: "#\($0)", color: settings.tagColor) }
+                ForEach(item.tags.filter { !hideTags.contains($0) }, id: \.self) { Chip(text: "#\($0)") }
             }
             if settings.r.show.agents {
-                ForEach(item.agents, id: \.self) { Chip(text: "@\($0)", color: settings.agentColor) }
+                ForEach(item.agents, id: \.self) { Chip(text: "@\($0)") }
             }
             if settings.r.show.carryOver, let c = item.carriedFrom, item.status.isOpen,
                let d = Week.pastDate(mmdd: c, reference: store.today) {
                 let n = Week.daysBetween(d, store.today)
-                if n > 0 {
-                    Chip(text: "↩\(n)天", color: n >= 3 ? .red : .orange)
+                // 拖了 3 天才提醒，5 天以上变红
+                if n >= 3 {
+                    Chip(text: "↩\(n)天", color: n >= 5 ? .red : nil)
                         .help("从 \(Week.header(for: d)) 顺延过来")
                 }
             }
@@ -711,8 +721,8 @@ struct KindHeader: View {
     let kind: String?
     var body: some View {
         Text(title)
-            .font(settings.font(10.5, .semibold, mono: true))
-            .foregroundStyle(settings.kindColor(kind))
+            .font(settings.font(10.5, .medium))
+            .foregroundStyle(.tertiary)
             .padding(.top, 3)
             .padding(.leading, 2)
     }

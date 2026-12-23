@@ -21,6 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                           backing: .buffered, defer: false)
         window.title = "Human Brain Memo"
         window.titlebarAppearsTransparent = true
+        // 固定浅色便签纸，不跟随系统深色模式
+        window.appearance = NSAppearance(named: .aqua)
         window.isReleasedWhenClosed = false
         window.backgroundColor = settings.nsPaper
         window.contentView = NSHostingView(rootView: ContentView().environmentObject(store).environmentObject(settings))

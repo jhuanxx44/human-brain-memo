@@ -70,7 +70,7 @@ public enum Marks {
 
 public enum Kinds {
     /// 解析时认哪些前缀，顺序即显示顺序。只在主线程修改。
-    nonisolated(unsafe) public static var names: [String] = ["insight", "feature", "fix"]
+    nonisolated(unsafe) public static var names: [String] = []
 }
 
 public struct Item: Identifiable, Equatable, Sendable {

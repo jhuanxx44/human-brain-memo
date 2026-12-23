@@ -20,11 +20,9 @@ struct ConfigFile: Codable {
     struct FontConf: Codable { var family: String?; var size: Double? }
     struct ThemeConf: Codable {
         var background: String?
-        var backgroundDark: String?
-        var today: String?
         var tag: String?
-        var agent: String?
     }
+    /// 旧版 config 里的 color 字段仍能解析，但不再使用：类别一律灰色显示。
     struct KindConf: Codable { var name: String; var color: String? }
     struct MarkConf: Codable { var mark: String; var label: String? }
     struct ShowConf: Codable {
@@ -46,11 +44,6 @@ struct ConfigFile: Codable {
     var show: ShowConf?
 }
 
-struct KindStyle: Equatable {
-    var name: String
-    var color: String
-}
-
 struct MarkStyle: Equatable {
     var mark: String
     var label: String
@@ -60,7 +53,7 @@ struct ShowOptions: Equatable {
     var filterBar = true
     var kindHeaders = true
     var tags = true
-    var agents = true
+    var agents = false
     var carryOver = true
     var progress = true
     var weekends = false
@@ -72,15 +65,9 @@ struct Resolved: Equatable {
     var fontFamily = ""
     var fontSize: CGFloat = 13
     var background = "#FEF8DB"
-    var backgroundDark = "#29261F"
-    var today = "#FF9500"
     var tag = "#007AFF"
-    var agent = "#AF52DE"
-    var kinds = [
-        KindStyle(name: "insight", color: "#30B0C7"),
-        KindStyle(name: "feature", color: "#5856D6"),
-        KindStyle(name: "fix", color: "#FF3B30"),
-    ]
+    /// 类别完全由用户定义，默认没有。
+    var kinds: [String] = []
     var marks = [
         MarkStyle(mark: "🔥", label: "紧急"),
         MarkStyle(mark: "🚩", label: "重点"),
@@ -95,16 +82,13 @@ struct Resolved: Equatable {
         if let s = c.font?.size, s >= 8, s <= 40 { fontSize = CGFloat(s) }
         if let t = c.theme {
             background = t.background ?? background
-            backgroundDark = t.backgroundDark ?? backgroundDark
-            today = t.today ?? today
             tag = t.tag ?? tag
-            agent = t.agent ?? agent
         }
         if let ks = c.kinds {
             kinds = ks.compactMap { k in
                 let n = k.name.trimmingCharacters(in: .whitespaces)
                 guard !n.isEmpty, !n.contains(" "), !n.contains(":") else { return nil }
-                return KindStyle(name: n, color: k.color ?? "#8E8E93")
+                return n
             }
         }
         if let ps = c.marks {
@@ -182,7 +166,7 @@ final class Settings: ObservableObject {
         } else {
             error = nil
         }
-        Kinds.names = next.kinds.map(\.name)
+        Kinds.names = next.kinds
         Marks.marks = next.marks.map(\.mark)
         if next != r {
             r = next
@@ -202,27 +186,14 @@ final class Settings: ObservableObject {
 
     // MARK: 取值
 
-    var nsPaper: NSColor {
-        let light = Settings.nsColor(r.background) ?? .windowBackgroundColor
-        let dark = Settings.nsColor(r.backgroundDark) ?? .windowBackgroundColor
-        return NSColor(name: nil) { ap in
-            ap.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-        }
-    }
+    var nsPaper: NSColor { Settings.nsColor(r.background) ?? .windowBackgroundColor }
 
     var paper: Color { Color(nsColor: nsPaper) }
-    var todayColor: Color { Settings.color(r.today, .orange) }
     var tagColor: Color { Settings.color(r.tag, .blue) }
-    var agentColor: Color { Settings.color(r.agent, .purple) }
-    var kindNames: [String] { r.kinds.map(\.name) }
-
-    func kindColor(_ name: String?) -> Color {
-        guard let name, let k = r.kinds.first(where: { $0.name == name }) else { return .secondary }
-        return Settings.color(k.color, .secondary)
-    }
+    var kindNames: [String] { r.kinds }
 
     func kindRank(_ name: String?) -> Int {
-        name.flatMap { n in r.kinds.firstIndex { $0.name == n } } ?? r.kinds.count
+        name.flatMap { n in r.kinds.firstIndex(of: n) } ?? r.kinds.count
     }
 
     /// base 是默认字号 13 时的尺寸，按 config 的 font.size 等比缩放。
@@ -257,16 +228,9 @@ final class Settings: ObservableObject {
       "font": { "family": "", "size": 13 },
       "theme": {
         "background": "#FEF8DB",
-        "backgroundDark": "#29261F",
-        "today": "#FF9500",
-        "tag": "#007AFF",
-        "agent": "#AF52DE"
+        "tag": "#007AFF"
       },
-      "kinds": [
-        { "name": "insight", "color": "#30B0C7" },
-        { "name": "feature", "color": "#5856D6" },
-        { "name": "fix", "color": "#FF3B30" }
-      ],
+      "kinds": [],
       "marks": [
         { "mark": "🔥", "label": "紧急" },
         { "mark": "🚩", "label": "重点" }
@@ -276,7 +240,7 @@ final class Settings: ObservableObject {
         "filterBar": true,
         "kindHeaders": true,
         "tags": true,
-        "agents": true,
+        "agents": false,
         "carryOver": true,
         "progress": true,
         "weekends": false,
@@ -307,7 +271,7 @@ final class Settings: ObservableObject {
 
     ## 类别
 
-    每条写一个，放在标题最前：`insight:` 调查、分析；`feature:` 开发新功能；`fix:` 修 bug。
+    还没定。在 config.json 的 `kinds` 里加了类别后，在这里写每个类别的含义。写法是放在标题最前，如 `fix: 修登录`。没定义的类别不要写。
 
     ## 标记
 
@@ -326,12 +290,12 @@ final class Settings: ObservableObject {
 
     ```markdown
     ## 待排
-    - [ ] insight: 还没排到哪天的调查 #工作 ^k3p
+    - [ ] 还没排到哪天的事 #工作 ^k3p
 
     ## 周三 12-23
-    - [>] feature: 🚩 AI 正在做的功能 #工作 @claude ↩12-22 ^d4m
+    - [>] 🚩 AI 正在做的事 #工作 @claude ↩12-22 ^d4m
         说明行缩进 4 个空格，可以多行。
-    - [!] fix: 等我拍板的 bug #工作 @codex ^e7q
+    - [!] 等我拍板的事 #工作 @codex ^e7q
         要你做：选方案 A 还是 B。
     ```
 
