@@ -65,6 +65,8 @@ open ~/Applications/Memo.app
 | `^d4m` | 事项 ID，由 App 自动补 |
 | `曾用名：…` | 写在说明行。在窗口里改标题时 App 自动追加旧名，AI 下次按旧名也能找到这一条 |
 
+状态图标：形状表示阶段（空圆未开始、半圆进行中、勾完成、斜线放弃），颜色表示轮到谁（蓝是你在做，紫是 AI 在做，橙是等你介入）。点图标在 未开始 → 进行中 → 已完成 之间切换，⌥ 点击直接放弃，右键可以选任意状态。
+
 窗口里点标题文字直接编辑，点行里其他地方或右侧图标展开说明。窗口里的每次修改都会先从磁盘重新读文件，所以不会覆盖 AI 刚写进去的内容。窗口里改错了可以点撤销。
 
 ## 配置：`~/human-brain-memo/config.json`
@@ -98,7 +100,8 @@ open ~/Applications/Memo.app
     "agents": true,
     "carryOver": true,
     "progress": true,
-    "weekends": false
+    "weekends": false,
+    "waitingPulse": true
   }
 }
 ```
@@ -116,6 +119,7 @@ open ~/Applications/Memo.app
 | `show.tags` / `show.agents` | 事项后面的 `#标签` / `@AI` |
 | `show.carryOver` | 顺延天数「↩N天」 |
 | `show.progress` | 每节右上角的完成数 |
+| `show.waitingPulse` | 「等你」的光环动画。系统开了「减少动态效果」时始终不动 |
 | `show.weekends` | 本周视图是否总显示周六周日（有事项的日子始终显示） |
 
 类别、标记和标签的**用法**（什么算 insight、谁来加标记、有哪些标签）写在 `memo.md` 里给 AI 看；`config.json` 只管窗口怎么显示。

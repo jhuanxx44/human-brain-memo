@@ -334,18 +334,19 @@ struct ProjectGroupView: View {
 
 /// 状态图标只用一个圆：形状表示一级状态，颜色表示轮到谁。
 /// - 空圆 = 未开始，半圆 = 进行中，实心勾 = 已完成，斜线圆 = 放弃
-/// - 灰 = 没人在做，橙 = 轮到你，靛蓝 = 轮到 AI，绿 = 完成
-/// 等待人介入和「我在做」都是轮到你，同为橙色半圆；等待人介入另在标题后显示「等你」。
+/// - 灰 = 没人在做，蓝 = 我在做，紫 = AI 工作中，橙 = 等你介入，绿 = 完成
+/// 橙色只留给「等你」，一出现就是要你处理的事。
 struct StatusIcon: View {
     let status: Status
 
+    static let mine = Color.blue
+    static let ai = Color.purple
     static let human = Color.orange
-    static let ai = Color.indigo
 
     var body: some View {
         switch status {
         case .todo: Image(systemName: "circle").foregroundStyle(.secondary)
-        case .doing: Image(systemName: "circle.lefthalf.filled").foregroundStyle(StatusIcon.human)
+        case .doing: Image(systemName: "circle.lefthalf.filled").foregroundStyle(StatusIcon.mine)
         case .ai: Image(systemName: "circle.lefthalf.filled").foregroundStyle(StatusIcon.ai)
         case .waiting: Image(systemName: "circle.lefthalf.filled").foregroundStyle(StatusIcon.human)
         case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
@@ -369,6 +370,40 @@ struct Chip: View {
     }
 }
 
+/// 「等你」：实心橙底白字。动画是背后一圈向外扩散、渐隐的光环，文字本身不闪，
+/// 避免看起来像被禁用。系统开了「减少动态效果」或 config 关掉 waitingPulse 时不动。
+struct WaitingChip: View {
+    @EnvironmentObject var settings: Settings
+    var animate: Bool
+    @State private var expanded = false
+
+    var body: some View {
+        Text("等你")
+            .font(settings.font(10.5, .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(StatusIcon.human))
+            .background {
+                if animate {
+                    Capsule()
+                        .stroke(StatusIcon.human, lineWidth: 2)
+                        .scaleEffect(expanded ? 1.45 : 1)
+                        .opacity(expanded ? 0 : 0.8)
+                }
+            }
+            .fixedSize()
+            .onAppear { startPulse() }
+            .onChange(of: animate) { _, _ in startPulse() }
+    }
+
+    private func startPulse() {
+        expanded = false
+        guard animate else { return }
+        withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { expanded = true }
+    }
+}
+
 struct ItemRow: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var settings: Settings
@@ -388,11 +423,18 @@ struct ItemRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Button { store.setStatus(item.id, item.status.next) } label: {
+                Button {
+                    // Option+点击直接放弃（已放弃的再点恢复为未开始）
+                    if NSEvent.modifierFlags.contains(.option) {
+                        store.setStatus(item.id, item.status == .dropped ? .todo : .dropped)
+                    } else {
+                        store.setStatus(item.id, item.status.next)
+                    }
+                } label: {
                     StatusIcon(status: item.status).font(settings.font(14))
                 }
                 .buttonStyle(.plain)
-                .help("\(item.status.label)，点击切换")
+                .help("\(item.status.label)。点击切换，⌥ 点击放弃")
 
                 if editing {
                     TextField("", text: $draft, axis: .vertical)
@@ -426,6 +468,18 @@ struct ItemRow: View {
             }
         }
         .padding(.vertical, 1)
+        .background(alignment: .leading) {
+            // 等你的整行铺浅橙底，左侧一条橙色竖线，滚动时也一眼能看到。
+            if item.status == .waiting {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(StatusIcon.human.opacity(0.12))
+                    .overlay(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 1.5).fill(StatusIcon.human).frame(width: 3)
+                    }
+                    .padding(.horizontal, -6)
+                    .padding(.vertical, -2)
+            }
+        }
         .contextMenu { menu }
         .onChange(of: item.notes) { _, _ in if !noteFocus { noteDraft = item.visibleNotes.joined(separator: "\n") } }
     }
@@ -440,7 +494,10 @@ struct ItemRow: View {
                 // 悬停显示文字光标，提示点一下就能改。用 set 而不是 push/pop，避免视图消失时光标栈失衡。
                 .onHover { inside in (inside ? NSCursor.iBeam : NSCursor.arrow).set() }
                 .onTapGesture { startEdit() }
-            if item.status == .waiting { Chip(text: "等你", color: StatusIcon.human).help("进行中 · 等待人介入，展开看「要你做」") }
+            if item.status == .waiting {
+                WaitingChip(animate: settings.r.show.waitingPulse && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                    .help("进行中 · 等待人介入，展开看「要你做」")
+            }
             if dayLabel != nil, let k = item.kind { Chip(text: k, color: settings.kindColor(k)) }
             if let dayLabel { Chip(text: dayLabel) }
             if settings.r.show.tags {

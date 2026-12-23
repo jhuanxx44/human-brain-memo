@@ -35,6 +35,7 @@ struct ConfigFile: Codable {
         var carryOver: Bool?
         var progress: Bool?
         var weekends: Bool?
+        var waitingPulse: Bool?
     }
 
     var font: FontConf?
@@ -63,6 +64,7 @@ struct ShowOptions: Equatable {
     var carryOver = true
     var progress = true
     var weekends = false
+    var waitingPulse = true
 }
 
 /// 合并默认值之后的配置。
@@ -125,6 +127,7 @@ struct Resolved: Equatable {
             show.carryOver = s.carryOver ?? show.carryOver
             show.progress = s.progress ?? show.progress
             show.weekends = s.weekends ?? show.weekends
+            show.waitingPulse = s.waitingPulse ?? show.waitingPulse
         }
     }
 }
@@ -276,7 +279,8 @@ final class Settings: ObservableObject {
         "agents": true,
         "carryOver": true,
         "progress": true,
-        "weekends": false
+        "weekends": false,
+        "waitingPulse": true
       }
     }
 

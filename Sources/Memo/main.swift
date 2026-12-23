@@ -81,9 +81,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard doc.weekId == Week.id(for: today) else { return }
         let open = doc.sections.first { $0.kind == .day(today) }?.items.filter { $0.status.isOpen }.count ?? 0
         let waiting = doc.sections.flatMap(\.items).filter { $0.status == .waiting }.count
-        var title = open > 0 ? " \(open)" : ""
-        if waiting > 0 { title += " · 待你 \(waiting)" }
-        statusItem.button?.title = title
+        let font = NSFont.menuBarFont(ofSize: 0)
+        let title = NSMutableAttributedString(string: open > 0 ? " \(open)" : "", attributes: [.font: font])
+        if waiting > 0 {
+            title.append(NSAttributedString(string: " 待你 \(waiting)", attributes: [
+                .font: NSFont.systemFont(ofSize: font.pointSize, weight: .bold),
+                .foregroundColor: NSColor.systemOrange,
+            ]))
+        }
+        statusItem.button?.attributedTitle = title
         statusItem.button?.toolTip = waiting > 0 ? "今天未完成 \(open) 条，\(waiting) 条等你介入" : "今天未完成 \(open) 条"
     }
 
