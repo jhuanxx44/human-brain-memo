@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var statusItem: NSStatusItem!
     var bag = Set<AnyCancellable>()
     var clickMonitor: Any?
+    var keyMonitor: Any?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -61,6 +62,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return event
         }
 
+        // ⌘, 打开 config.json。App 没有主菜单，快捷键在这里截下。
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self,
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                  event.charactersIgnoringModifiers == "," else { return event }
+            self.openConfig()
+            return nil
+        }
+
         store.$pinned.sink { [weak self] p in self?.applyPin(p) }.store(in: &bag)
         store.$doc.combineLatest(store.$today).sink { [weak self] doc, today in
             self?.updateBadge(doc: doc, today: today)
@@ -107,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if NSApp.currentEvent?.type == .rightMouseUp {
             let m = NSMenu()
             m.addItem(withTitle: tr("打开数据目录", "Open data folder"), action: #selector(openFolder), keyEquivalent: "").target = self
-            m.addItem(withTitle: tr("编辑 config.json", "Edit config.json"), action: #selector(openConfig), keyEquivalent: "").target = self
+            m.addItem(withTitle: tr("编辑 config.json", "Edit config.json"), action: #selector(openConfig), keyEquivalent: ",").target = self
             m.addItem(withTitle: tr("编辑 memo.md", "Edit memo.md"), action: #selector(openMemo), keyEquivalent: "").target = self
             let login = m.addItem(withTitle: tr("开机启动", "Launch at login"), action: #selector(toggleLogin), keyEquivalent: "")
             login.target = self

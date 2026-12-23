@@ -26,7 +26,7 @@ cd human-brain-memo
 open ~/Applications/Memo.app
 ```
 
-For English, set `"language": "en"` in `~/human-brain-memo/config.json`, then delete `memo.md` there so the app regenerates it in English. The app creates both files on first launch. Right-click the menu bar icon to open them or to turn on launch at login. Week files left at the top level by older versions are moved into `weeks/` automatically.
+For English, set `"language": "en"` in `~/human-brain-memo/config.json`, then delete `memo.md` there so the app regenerates it in English. The app creates both files on first launch. Right-click the menu bar icon to open them or to turn on launch at login. Press ⌘, in the window to open `config.json`. Week files left at the top level by older versions are moved into `weeks/` automatically.
 
 ## Let your AI maintain it
 

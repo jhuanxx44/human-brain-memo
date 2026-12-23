@@ -26,7 +26,7 @@ cd human-brain-memo
 open ~/Applications/Memo.app
 ```
 
-首次启动会在 `~/human-brain-memo/` 生成 `memo.md` 和 `config.json`。右键菜单栏图标可以打开它们，也可以设置开机启动。旧版放在顶层的周文件会自动挪进 `weeks/`。
+首次启动会在 `~/human-brain-memo/` 生成 `memo.md` 和 `config.json`。右键菜单栏图标可以打开它们，也可以设置开机启动。窗口里按 ⌘, 直接打开 `config.json`。旧版放在顶层的周文件会自动挪进 `weeks/`。
 
 ## 让 AI 维护它
 
