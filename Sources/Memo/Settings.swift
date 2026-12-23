@@ -282,13 +282,14 @@ final class Settings: ObservableObject {
     - 一个项目只占一条。对已有事项做的评审、测试、调研、修 bug，都写进那条的说明行，不另起一条，类别不同也一样。
     - 新增前先找已有事项（包括待排和前几天）。不要只比标题：把同标签下的条目逐条看一遍，再用项目名、分支名、编号搜标题和说明行。是同一件事就更新那条。
     - 拿不准是不是同一件时，写进已有那条，并在回复里说一声。
+    - 发现和你手头这件事重复的条目，主动合并：保留较早的那条，把另一条的说明挪过去，它的标题记成「曾用名：…」，再删掉它，并在回复里说明合并了哪两条。和你手头无关的重复项不要动，在回复里提一句。
     - 找已有事项时也对照说明行里的「曾用名：」，我可能在窗口里改过标题。你自己改标题时，也在说明行追加一行「曾用名：旧标题」。
 
     ## 状态
 
     - 开始做某件事时标 `[~]`（进行中），不分是我还是你在做。
     - 需要我决定、审阅、登录、给数据时标 `[!]`（🙋 等我介入），并在说明行第一句写清要我做什么。我处理完、你接着做时改回 `[~]`。
-    - 做完标 `[x]`，不做了标 `[-]`，不删事项。有结论就在说明行追加一句。
+    - 做完标 `[x]`，不做了标 `[-]`，不删事项（合并重复项除外）。有结论就在说明行追加一句。
 
     ## 类别
 
@@ -341,13 +342,14 @@ final class Settings: ObservableObject {
     - One project gets one item. Reviews, tests, research, bug fixes, or launch checks on an existing item go into that item's notes, not a new item, even if the kind differs.
     - Before adding an item, look for an existing one (including the backlog and earlier days). Don't compare titles only: read every item with the same tag, then search titles and notes for the project name, branch name, or number. If it's the same work, update that item.
     - If you're unsure whether it's the same work, add it to the existing item and mention that in your reply.
+    - If you find an item that duplicates the work you're doing, merge them: keep the older item, move the other item's notes into it, record its title as "Formerly: …", then delete it, and say in your reply which two you merged. Leave duplicates unrelated to your current work alone and just mention them in your reply.
     - When looking, also check notes lines starting with "Formerly: ". I may have renamed the item in the app. When you rename an item yourself, add a notes line "Formerly: old title".
 
     ## Status
 
     - When work starts, mark it `[~]` (in progress), whether I'm doing it or you are.
     - When you need me to decide, review, log in, or provide data, mark it `[!]` (🙋 needs me), and make the first notes line say what I need to do. When I'm done and you continue, set it back to `[~]`.
-    - When done, mark `[x]`. If abandoned, mark `[-]`. Never delete items. Add a notes line with the result if there is one.
+    - When done, mark `[x]`. If abandoned, mark `[-]`. Never delete items, except when merging duplicates. Add a notes line with the result if there is one.
 
     ## Kinds
 
