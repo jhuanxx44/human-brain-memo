@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var bag = Set<AnyCancellable>()
     var clickMonitor: Any?
     var keyMonitor: Any?
+    let hotKey = HotKey()
+    var hotKeySpec: String?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -33,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.store.reload()
             self.window.backgroundColor = self.settings.nsPaper
             self.updateBadge(doc: self.store.currentDoc, today: self.store.today)
+            self.applyHotKey()
         }
         if !window.setFrameUsingName("MemoMain") { window.center() }
         window.setFrameAutosaveName("MemoMain")
@@ -79,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }.store(in: &bag)
 
         NSApp.mainMenu = AppDelegate.makeMainMenu()
+        applyHotKey()
 
         showWindow()
     }
@@ -129,6 +133,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             : tr("今天未完成 \(open) 条", "\(open) open today")
     }
 
+    /// config 里的 hotkey 变了才重新注册。
+    private func applyHotKey() {
+        let spec = settings.r.hotkey
+        guard spec != hotKeySpec else { return }
+        hotKeySpec = spec
+        if let err = hotKey.set(spec, action: { [weak self] in self?.toggleWindow() }) {
+            store.lastError = err
+        }
+    }
+
+    func toggleWindow() {
+        if window.isVisible && window.isKeyWindow && NSApp.isActive { window.orderOut(nil) } else { showWindow() }
+    }
+
     func showWindow() {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -150,7 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             statusItem.menu = nil
             return
         }
-        if window.isVisible && window.isKeyWindow { window.orderOut(nil) } else { showWindow() }
+        toggleWindow()
     }
 
     @objc func openFolder() { NSWorkspace.shared.open(Store.dir) }
@@ -165,6 +183,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             store.lastError = tr("开机启动设置失败：", "Couldn't change launch at login: ") + error.localizedDescription
         }
     }
+}
+
+// `--rollover`：不开窗口，只把过去没做完的事项顺延到今天。由 launchd 每天 00:05 调用，
+// App 没开着也会顺延。和正在运行的 App 同时跑也安全：顺延写前会核对文件没被改过，重复跑不会重复搬。
+if CommandLine.arguments.contains("--rollover") {
+    _ = Settings()  // 先读 config，解析周文件要知道类别和语言
+    let store = Store()  // init 里已经做了迁移旧文件、顺延和补 ID
+    if let err = store.lastError ?? store.fileError {
+        FileHandle.standardError.write(Data((err + "\n").utf8))
+        exit(1)
+    }
+    exit(0)
 }
 
 let app = NSApplication.shared

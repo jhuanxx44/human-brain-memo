@@ -26,7 +26,16 @@ cd human-brain-memo
 open ~/Applications/"Human Brain Memo.app"
 ```
 
-On first launch the app creates `memo.md` and `config.json` in `~/human-brain-memo/`. Right-click the menu bar icon to open them or to turn on launch at login. Press ⌘, in the window to open `config.json`.
+On first launch the app creates `memo.md` and `config.json` in `~/human-brain-memo/`. Right-click the menu bar icon to open them or to turn on launch at login. Press ⌘, in the window to open `config.json`. Press ⌃⌥M anywhere to show or hide the window.
+
+`build.sh` also installs a launchd job, `~/Library/LaunchAgents/io.github.jhuanxx44.human-brain-memo.rollover.plist`. It runs carry-over every day at 00:05, at login, and on wake if the Mac slept through 00:05, so items move to today even when the app isn't open. Errors go to `~/Library/Logs/human-brain-memo-rollover.log`. To remove it:
+
+```bash
+launchctl bootout gui/$(id -u)/io.github.jhuanxx44.human-brain-memo.rollover
+rm ~/Library/LaunchAgents/io.github.jhuanxx44.human-brain-memo.rollover.plist
+```
+
+If your data lives elsewhere, install with `MEMO_DIR=/your/folder ./build.sh` and the launchd job will use that path.
 
 For English, set `"language": "en"` in `config.json`, then delete `memo.md` so the app regenerates it in English.
 
@@ -89,7 +98,8 @@ writable_roots = ["/Users/<your-username>/human-brain-memo"]
 - **Status**: empty circle is not started, blue half circle is in progress, green check is done, slashed circle is dropped. Click the icon to cycle not started → in progress → done. ⌥-click to drop. Right-click to pick any status.
 - **🙋**: items that need you show a pulsing 🙋 after the title. Expand the notes to see what for. When you're done, hover over 🙋 and click the ✕ that appears to lower the hand; the item goes back to in progress.
 - **Editing**: click a title to edit it. Click elsewhere on a row to show its notes.
-- **Carry-over**: unfinished items from earlier days move to today, and old weeks' backlog merges into this week's. This runs when the app starts and at midnight. Nothing moves while the app is closed; it catches up the next time it opens. "↩Nd" shows after 3 days and turns red after 5.
+- **Drag to reorder**: in the today and week views, drag a row up or down. This only changes its order in the file, and only within the same section, kind and mark. To change the day, kind or mark, use the right-click menu. The project view doesn't support dragging.
+- **Carry-over**: unfinished items from earlier days move to today, and old weeks' backlog merges into this week's. This runs when the app starts, at midnight, and from the launchd job (see Install). Running it twice moves nothing twice. Anything missed while the Mac was off catches up at the next login. "↩Nd" shows after 3 days and turns red after 5.
 - **Tags**: tags carried by more than half of this week's items aren't repeated on every row, but you can still filter by them from the tag menu in the toolbar.
 - **Delete and trash**: right-click to delete. Deleted items go to the trash: a faint trash can at the right end of the last "Add" row. Open it to restore items one by one (it keeps up to 200, stored in `weeks/.trash.json`). Restored items go back to their original section; unfinished ones from an earlier day go to today.
 - **Undo**: the undo button in the toolbar reverts your last change in the window.
@@ -127,6 +137,7 @@ Every field is optional and falls back to its default. Changes apply within a se
     { "mark": "🚩", "label": "Key" }
   ],
   "views": ["today", "week", "project"],
+  "hotkey": "ctrl+option+m",
   "show": {
     "filterBar": true,
     "kindHeaders": true,
@@ -150,6 +161,7 @@ Every field is optional and falls back to its default. Changes apply within a se
 | `kinds` | Kinds. Empty by default (no grouping). Order is the grouping order in the window. feature / fix above are only an example |
 | `marks` | Marks. `mark` can be any emoji or a word without spaces (like `P0`), as many as you like. An empty array turns marks off. Within a kind, marked items sort first, in this order |
 | `views` | Which views appear in the toolbar and in what order: `today`, `week`, `project` (grouped by tag) |
+| `hotkey` | Global shortcut to show or hide the window. Default `ctrl+option+m`. Modifiers are `cmd` `ctrl` `option` `shift` (or `⌘⌃⌥⇧`), with at least one of cmd, ctrl, option. The key can be a letter, digit, `space`, `f1`–`f12` or a common symbol. An empty string turns it off. If another app already uses it, the window shows a message at the bottom |
 | `show.filterBar` | The tag menu and mark filters in the toolbar |
 | `show.kindHeaders` | Kind subheadings |
 | `show.tags` / `show.agents` | `#tags` / `@AI` after each item. `@AI` is hidden by default |
@@ -178,8 +190,8 @@ MEMO_DIR=/tmp/memo-dev swift run   # debug against a temp folder, leaving real d
 ## Known gaps
 
 - macOS only
-- No global shortcut, no drag-to-reorder
-- Carry-over only happens while the app is running
+- Dragging only reorders within a group; it can't move items to another day or kind
+- No carry-over while the Mac is off; it catches up at the next login
 
 ## License
 

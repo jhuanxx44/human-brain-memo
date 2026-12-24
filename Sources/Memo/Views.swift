@@ -301,7 +301,11 @@ struct SectionView: View {
             if !collapsed {
                 ForEach(KindGroup.groups(items, kinds: settings.kindNames, headers: settings.r.show.kindHeaders), id: \.title) { g in
                     if g.showHeader { KindHeader(title: g.title, kind: g.kind) }
-                    ForEach(g.items) { ItemRow(item: $0, hideTags: hideTags.union([filterTag])) }
+                    ForEach(g.items) { it in
+                        // 只能在同一组、同一标记里拖，否则松手后会被分组和标记排序弹回去
+                        ItemRow(item: it, hideTags: hideTags.union([filterTag]),
+                                peers: g.items.filter { $0.markIndex == it.markIndex }.map(\.id))
+                    }
                 }
                 ForEach(Array(extra.enumerated()), id: \.offset) { _, l in
                     Text(l).font(settings.font(12)).foregroundStyle(.secondary).padding(.leading, 22)
@@ -454,8 +458,12 @@ struct ItemRow: View {
     let item: Item
     var dayLabel: String? = nil
     var hideTags: Set<String> = []
+    /// 可以互相拖拽排序的事项。nil 表示不支持拖拽（按项目视图）。
+    var peers: [String]? = nil
 
     @State private var editing = false
+    /// 拖到这行上方时插入线的位置
+    @State private var dropEdge: VerticalEdge?
     @State private var draft = ""
     @State private var expanded = false
     @State private var noteDraft = ""
@@ -503,6 +511,7 @@ struct ItemRow: View {
             // 点标题文字是编辑（见 titleLine）；点行里其他地方是展开/收起说明。
             .contentShape(Rectangle())
             .onTapGesture { if !editing { toggleExpand() } }
+            .modifier(DragSource(enabled: peers != nil && !editing, id: item.id))
 
             if expanded {
                 TextField(tr("详细说明（⌥↩ 换行，↩ 保存）", "Notes (⌥↩ new line, ↩ save)"), text: $noteDraft, axis: .vertical)
@@ -525,6 +534,13 @@ struct ItemRow: View {
                     .padding(.vertical, -1)
             }
         }
+        .overlay(alignment: dropEdge == .top ? .top : .bottom) {
+            if dropEdge != nil {
+                Rectangle().fill(Color.accentColor).frame(height: 2).padding(.leading, 22)
+                    .offset(y: dropEdge == .top ? -2 : 2)
+            }
+        }
+        .onDrop(of: [.plainText], delegate: RowDrop(store: store, target: item.id, peers: peers ?? [], edge: $dropEdge))
         .onHover { hovering = $0 }
         .contextMenu { menu }
         .onChange(of: item.notes) { _, _ in if !noteFocus { loadNotes() } }
@@ -654,6 +670,57 @@ struct ItemRow: View {
         guard noteDraft.trimmingCharacters(in: .whitespacesAndNewlines) != base.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
         store.setNotes(item.id, noteDraft, base: noteBase)
         noteBase = noteDraft.components(separatedBy: "\n")
+    }
+}
+
+/// 只在允许时挂上 onDrag，编辑标题时不抢文字选择的拖动。
+struct DragSource: ViewModifier {
+    @EnvironmentObject var store: Store
+    let enabled: Bool
+    let id: String
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onDrag {
+                store.dragging = id
+                return NSItemProvider(object: id as NSString)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// 把拖着的事项放到这一行。从上往下拖放在它后面，从下往上拖放在它前面。
+struct RowDrop: DropDelegate {
+    let store: Store
+    let target: String
+    let peers: [String]
+    @Binding var edge: VerticalEdge?
+
+    private var source: String? {
+        guard let d = store.dragging, d != target, peers.contains(d), peers.contains(target) else { return nil }
+        return d
+    }
+
+    func validateDrop(info: DropInfo) -> Bool { source != nil }
+
+    func dropEntered(info: DropInfo) {
+        guard let s = source, let a = peers.firstIndex(of: s), let b = peers.firstIndex(of: target) else { return }
+        edge = a < b ? .bottom : .top
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: source == nil ? .forbidden : .move)
+    }
+
+    func dropExited(info: DropInfo) { edge = nil }
+
+    func performDrop(info: DropInfo) -> Bool {
+        edge = nil
+        guard let s = source else { return false }
+        store.dragging = nil
+        store.reorder(s, onto: target)
+        return true
     }
 }
 

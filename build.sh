@@ -30,3 +30,32 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 codesign --force --sign - "$APP" >/dev/null
 echo "installed: $APP"
+
+# Daily carry-over even when the app isn't running: launchd runs `Memo --rollover`
+# at 00:05, at login, and after waking if the Mac slept through 00:05.
+LABEL="$ID.rollover"
+AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
+mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+ENVXML=""
+if [ -n "${MEMO_DIR:-}" ]; then
+  ENVXML="<key>EnvironmentVariables</key><dict><key>MEMO_DIR</key><string>$MEMO_DIR</string></dict>"
+fi
+cat > "$AGENT" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array>
+    <string>$APP/Contents/MacOS/Memo</string>
+    <string>--rollover</string>
+  </array>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>0</integer><key>Minute</key><integer>5</integer></dict>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/human-brain-memo-rollover.log</string>
+  $ENVXML
+</dict></plist>
+PLIST
+launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$AGENT"
+echo "daily carry-over job: $AGENT"

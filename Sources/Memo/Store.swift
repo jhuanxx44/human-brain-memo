@@ -23,6 +23,8 @@ final class Store: ObservableObject {
     /// 本周文档，给菜单栏计数用。浏览别的周时也保持更新。
     @Published private(set) var currentDoc: WeekDoc
     @Published private(set) var trash: [TrashEntry] = []
+    /// 正在拖的事项。拖拽内容里只有 ID 文字，放下时靠它判断是不是本 App 内的排序。
+    var dragging: String?
 
     /// 每次写入记下改前和改后的内容，撤销前核对文件还是「改后」的样子。
     private struct Written { let url: URL; let old: String?; let new: String }
@@ -336,6 +338,15 @@ final class Store: ObservableObject {
 
     func setKind(_ id: String, _ k: String?) { mutate(id: id) { $0.update(id) { $0.kind = k } } }
 
+
+    /// 拖拽排序：只在同一节内改行序。按文件里的先后决定放在 target 前还是后。
+    func reorder(_ id: String, onto target: String) {
+        guard let (s, i) = doc.locate(id), let (t, j) = doc.locate(target), s == t, i != j else { return }
+        mutate(id: id) { d in
+            guard let (s, i) = d.locate(id), let (t, j) = d.locate(target), s == t else { return }
+            d.reorder(id, relativeTo: target, after: i < j)
+        }
+    }
 
     func move(_ id: String, to kind: SectionKind) {
         let target: String

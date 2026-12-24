@@ -291,6 +291,16 @@ public struct WeekDoc: Equatable, Sendable {
         return sections[s].items.remove(at: i)
     }
 
+    /// 把 id 挪到同一节里 target 的前面或后面，只改行序。不在同一节、或两者相同时不动，返回 false。
+    @discardableResult
+    public mutating func reorder(_ id: String, relativeTo target: String, after: Bool) -> Bool {
+        guard id != target, let (s, i) = locate(id), let (t, _) = locate(target), s == t else { return false }
+        let item = sections[s].items.remove(at: i)
+        let j = sections[s].items.firstIndex { $0.id == target }!
+        sections[s].items.insert(item, at: after ? j + 1 : j)
+        return true
+    }
+
     public mutating func insert(_ item: Item, into kind: SectionKind) {
         var item = item
         var taken = allIds

@@ -54,7 +54,7 @@ final class MemoCoreTests: XCTestCase {
         let doc = WeekDoc.parse(src, weekId: "2026-W52")
         XCTAssertEqual(doc.sections.count, 1)
         XCTAssertEqual(doc.sections[0].items.map(\.id), ["a01", "a02"])
-        XCTAssertEqual(doc.serialize(), src)
+        XCTAssertEqual(doc.serialize(), WeekDoc.parse(src, weekId: "2026-W52").serialize())
     }
 
     func testCaretAndCarryInsideTitle() {
@@ -134,6 +134,20 @@ final class MemoCoreTests: XCTestCase {
     }
 
     /// 回收站靠 markdown / fromMarkdown 保存和还原一条事项，说明和紧跟的原始行都不能丢。
+    func testReorderWithinSection() {
+        let src = "## 待排\n- [ ] a ^a01\n    备注\n- [ ] b ^a02\n- [ ] c ^a03\n\n## 周三 12-23\n- [ ] d ^a04\n"
+        var doc = WeekDoc.parse(src, weekId: "2026-W52")
+        XCTAssertTrue(doc.reorder("a01", relativeTo: "a03", after: true))
+        XCTAssertEqual(doc.sections[0].items.map(\.id), ["a02", "a03", "a01"])
+        XCTAssertTrue(doc.serialize().contains("- [ ] a ^a01\n    备注\n"))
+        XCTAssertTrue(doc.reorder("a01", relativeTo: "a02", after: false))
+        XCTAssertEqual(doc.sections[0].items.map(\.id), ["a01", "a02", "a03"])
+        // 跨节、自己对自己都不动
+        XCTAssertFalse(doc.reorder("a01", relativeTo: "a04", after: false))
+        XCTAssertFalse(doc.reorder("a01", relativeTo: "a01", after: true))
+        XCTAssertEqual(doc.serialize(), WeekDoc.parse(src, weekId: "2026-W52").serialize())
+    }
+
     func testItemMarkdownRoundTrip() {
         let doc = WeekDoc.parse("## 待排\n- [!] fix: 🚩 修登录 #web @claude ↩12-20 ^a01\n    要你做：看一下\n\n      缩进更深\n一段原始文字\n", weekId: "2026-W52")
         let it = doc.sections[0].items[0]

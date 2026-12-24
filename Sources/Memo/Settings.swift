@@ -43,6 +43,8 @@ struct ConfigFile: Codable {
     var marks: [MarkConf]?
     var views: [String]?
     var show: ShowConf?
+    /// 全局快捷键，空字符串关闭
+    var hotkey: String?
 }
 
 struct MarkStyle: Equatable {
@@ -76,6 +78,7 @@ struct Resolved: Equatable {
     ]
     var views: [ViewMode] = ViewMode.allCases
     var show = ShowOptions()
+    var hotkey = "ctrl+option+m"
 
     init() {}
 
@@ -106,6 +109,7 @@ struct Resolved: Equatable {
                 return MarkStyle(mark: m, label: p.label ?? "")
             }
         }
+        if let h = c.hotkey { hotkey = h.trimmingCharacters(in: .whitespaces) }
         if let vs = c.views {
             var seen = Set<ViewMode>()
             let parsed = vs.compactMap { ViewMode(rawValue: $0.lowercased()) }.filter { seen.insert($0).inserted }
@@ -256,6 +260,7 @@ final class Settings: ObservableObject {
         { "mark": "🚩", "label": "重点" }
       ],
       "views": ["today", "week", "project"],
+      "hotkey": "ctrl+option+m",
       "show": {
         "filterBar": true,
         "kindHeaders": true,

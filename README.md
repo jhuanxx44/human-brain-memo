@@ -26,7 +26,16 @@ cd human-brain-memo
 open ~/Applications/"Human Brain Memo.app"
 ```
 
-首次启动会在 `~/human-brain-memo/` 生成 `memo.md` 和 `config.json`。右键菜单栏图标可以打开它们、设置开机启动；窗口里按 ⌘, 直接打开 `config.json`。
+首次启动会在 `~/human-brain-memo/` 生成 `memo.md` 和 `config.json`。右键菜单栏图标可以打开它们、设置开机启动；窗口里按 ⌘, 直接打开 `config.json`。在任何地方按 ⌃⌥M 显示或收起窗口。
+
+`build.sh` 还会装一个 launchd 任务 `~/Library/LaunchAgents/io.github.jhuanxx44.human-brain-memo.rollover.plist`，每天 00:05、登录时和睡过 00:05 后唤醒时做一次顺延，App 没开也会按时把事项挪到今天。出错写在 `~/Library/Logs/human-brain-memo-rollover.log`。不想要可以卸掉：
+
+```bash
+launchctl bootout gui/$(id -u)/io.github.jhuanxx44.human-brain-memo.rollover
+rm ~/Library/LaunchAgents/io.github.jhuanxx44.human-brain-memo.rollover.plist
+```
+
+数据放在别处时，用 `MEMO_DIR=/你的/目录 ./build.sh` 安装，这个路径会写进 launchd 任务。
 
 ## 让 AI 维护它
 
@@ -87,7 +96,8 @@ writable_roots = ["/Users/<你的用户名>/human-brain-memo"]
 - **状态**：空圆未开始、蓝色半圆进行中、绿色勾完成、斜线放弃。点图标在 未开始 → 进行中 → 已完成 之间切换，⌥ 点击直接放弃，右键可以选任意状态。
 - **🙋**：等你介入的事项标题后有一个带光环的 🙋。展开说明看「要你做」，处理完把鼠标移到 🙋 上，点出现的叉号放下手，状态回到进行中。
 - **编辑**：点标题文字直接编辑，点行里其他地方展开说明。
-- **顺延**：今天以前没做完的事项挪到今天，旧周的待排并入本周待排。App 启动时和每天零点做一次，App 没开时不会挪，下次打开会一次补齐。拖了 3 天以上显示「↩N天」，5 天以上变红。
+- **拖拽排序**：在今天和本周视图里上下拖一行，只改它在文件里的顺序。只能在同一节、同一类别、同一标记里拖；换天、换类别、换标记用右键菜单。按项目视图不支持拖拽。
+- **顺延**：今天以前没做完的事项挪到今天，旧周的待排并入本周待排。App 启动时、每天零点和 launchd 任务（见安装）各做一次，重复做不会重复搬。关机期间错过的下次登录补齐。拖了 3 天以上显示「↩N天」，5 天以上变红。
 - **标签**：本周超过一半事项都带的标签，行里不重复显示，在顶栏的标签菜单里仍可筛选。
 - **删除和回收站**：右键删除。删掉的进回收站，最后一个「添加」那行右侧有个浅色垃圾桶，点开可以逐条恢复（最多留 200 条，存在 `weeks/.trash.json`）。恢复时放回原来的节，未完成且原来在今天以前的放到今天。
 - **撤销**：顶栏的撤销按钮撤回窗口里的上一步。
@@ -125,6 +135,7 @@ App 和多个 AI 会同时改同一批文件，App 这样避免互相覆盖：
     { "mark": "🚩", "label": "重点" }
   ],
   "views": ["today", "week", "project"],
+  "hotkey": "ctrl+option+m",
   "show": {
     "filterBar": true,
     "kindHeaders": true,
@@ -148,6 +159,7 @@ App 和多个 AI 会同时改同一批文件，App 这样避免互相覆盖：
 | `kinds` | 类别，默认为空（不分类）。顺序就是窗口里分组的顺序。上面的 feature / fix 只是示例 |
 | `marks` | 标记分类。`mark` 可以是任何 emoji 或不含空格的词（如 `P0`），分几种都行；置空数组则不用标记。同一类别里，带标记的按数组顺序排在前面 |
 | `views` | 顶栏显示哪些视图、什么顺序：`today` 今天、`week` 本周、`project` 按标签分组 |
+| `hotkey` | 显示/收起窗口的全局快捷键，默认 `ctrl+option+m`。修饰键写 `cmd` `ctrl` `option` `shift`（也认 `⌘⌃⌥⇧`），至少带 cmd、ctrl、option 之一；键可以是字母、数字、`space`、`f1`–`f12` 和常用符号。空字符串关闭。被别的 App 占用时窗口底部会提示 |
 | `show.filterBar` | 顶栏的标签菜单和标记筛选 |
 | `show.kindHeaders` | 类别小标题 |
 | `show.tags` / `show.agents` | 事项后面的 `#标签` / `@AI`。`@AI` 默认不显示 |
@@ -176,8 +188,8 @@ MEMO_DIR=/tmp/memo-dev swift run   # 用临时目录调试，不碰真实数据
 ## 已知不足
 
 - 只支持 macOS
-- 没有全局快捷键，不支持拖拽排序
-- 顺延要 App 开着才会发生
+- 拖拽只能在同一组里改顺序，不能拖到别的天或类别
+- 关机时不会顺延，开机登录后补齐
 
 ## License
 
